@@ -80,6 +80,16 @@ palette, regular beats alternate between lights, and downbeats illuminate the
 group together. The menu reports its estimated BPM, beat-lock confidence, and
 current section mode.
 
+Three rendering styles are available:
+
+- **Adaptive** continuously blends gentle shared lighting and rhythmic movement
+  using beat confidence, transient density, percussive activity, and section
+  energy. Colour changes have an audio-dependent dwell time and smooth fade.
+- **Ambient** holds colours for at least 12 seconds, crossfades over 3 seconds,
+  and keeps selected lights moving together with restrained beat accents.
+- **Party** retains fast bar-based colour changes, alternating lights, and strong
+  beat/drop accents for dance music.
+
 1. Leave **Send UDP colours to selected lights** off and start capture.
 2. Approve **System Audio Recording** when macOS asks, then play audio and check
    the level, bass, mids, high, and beat indicators.

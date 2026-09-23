@@ -48,6 +48,14 @@ enum PartyPalette: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum MusicSyncStyle: String, CaseIterable, Identifiable, Sendable {
+    case adaptive = "Adaptive"
+    case ambient = "Ambient"
+    case party = "Party"
+
+    var id: String { rawValue }
+}
+
 enum PartySection: String, Sendable {
     case listening = "Listening"
     case breakdown = "Breakdown"
@@ -66,6 +74,7 @@ struct PartyRenderOutput: Sendable {
     let bpm: Double?
     let beatConfidence: Float
     let section: PartySection
+    let motionAmount: Float
     let triggeredBeat: Bool
 }
 
@@ -75,6 +84,7 @@ struct PartyRenderOutput: Sendable {
 final class PartyLightEngine {
     var palette: PartyPalette = .neon
     var intensity: Float = 0.85
+    var style: MusicSyncStyle = .adaptive
 
     private var levelFloor: Float = 0
     private var levelCeiling: Float = 0
@@ -94,6 +104,20 @@ final class PartyLightEngine {
     private var pendingKick: Float = 0
     private var pendingSnare: Float = 0
     private var pendingHat: Float = 0
+
+    private var percussiveActivity: Float = 0
+    private var onsetTimes: [TimeInterval] = []
+    private var lastOnsetTime: TimeInterval?
+    private var timbreProfile = [Float](repeating: 0, count: 3)
+    private var hasTimbreProfile = false
+    private var structuralNovelty: Float = 0
+    private(set) var motionAmount: Float = 0
+
+    private var currentColorIndex = 0
+    private var previousColorIndex = 0
+    private var colorChangedAt: TimeInterval?
+    private var lastPartyBar: Int?
+    private var renderedStyle: MusicSyncStyle?
 
     private var section: PartySection = .listening
     private var quietSince: TimeInterval?
@@ -123,6 +147,18 @@ final class PartyLightEngine {
         pendingKick = 0
         pendingSnare = 0
         pendingHat = 0
+        percussiveActivity = 0
+        onsetTimes.removeAll(keepingCapacity: true)
+        lastOnsetTime = nil
+        timbreProfile = [Float](repeating: 0, count: 3)
+        hasTimbreProfile = false
+        structuralNovelty = 0
+        motionAmount = 0
+        currentColorIndex = 0
+        previousColorIndex = 0
+        colorChangedAt = nil
+        lastPartyBar = nil
+        renderedStyle = nil
         section = .listening
         quietSince = nil
         dropUntil = 0
@@ -135,6 +171,7 @@ final class PartyLightEngine {
         pendingKick = max(pendingKick, features.lowOnset)
         pendingSnare = max(pendingSnare, features.midOnset)
         pendingHat = max(pendingHat, features.highOnset)
+        updateMusicalCharacter(features, at: timestamp)
 
         let beatEvidence = max(
             features.lowOnset * 1.18,
@@ -146,6 +183,7 @@ final class PartyLightEngine {
         }
 
         updateSection(at: timestamp, lowOnset: features.lowOnset)
+        updateMotionAmount()
     }
 
     func render(lightCount: Int, at date: Date) -> PartyRenderOutput {
@@ -155,6 +193,7 @@ final class PartyLightEngine {
                 bpm: currentBPM,
                 beatConfidence: beatConfidence,
                 section: section,
+                motionAmount: motionAmount,
                 triggeredBeat: false
             )
         }
@@ -171,7 +210,31 @@ final class PartyLightEngine {
         let downbeat = timing.ordinal.isMultiple(of: 4)
         let bar = max(0, timing.ordinal / 4)
         let colors = palette.colors
-        let baseColorIndex = bar % colors.count
+        updateColorState(
+            at: timestamp,
+            bar: bar,
+            triggeredBeat: triggeredBeat,
+            colorCount: colors.count
+        )
+
+        let transitionProgress = colorTransitionProgress(at: timestamp)
+        let rhythmicScale: Float
+        let alternation: Float
+        let colorSeparation: Float
+        switch style {
+        case .adaptive:
+            rhythmicScale = 0.22 + 0.78 * motionAmount
+            alternation = 0.08 + 0.92 * motionAmount
+            colorSeparation = 0.25 + 0.75 * motionAmount
+        case .ambient:
+            rhythmicScale = 0.24
+            alternation = 0.05
+            colorSeparation = 0.2
+        case .party:
+            rhythmicScale = 1
+            alternation = 1
+            colorSeparation = 1
+        }
 
         var frames: [PartyLightFrame] = []
         frames.reserveCapacity(lightCount)
@@ -179,42 +242,58 @@ final class PartyLightEngine {
         for lightIndex in 0..<lightCount {
             let activeLight = timing.ordinal % lightCount
             let isActive = downbeat || lightIndex == activeLight
+            let activeWeight: Float = downbeat || isActive ? 1 : 1 - alternation
 
-            var colorIndex = (baseColorIndex + lightIndex) % colors.count
-            if pendingSnare > 0.52 {
-                colorIndex = (colorIndex + 1) % colors.count
-            }
-            if section == .drop, downbeat {
-                colorIndex = (baseColorIndex + 2) % colors.count
-            }
+            let partyAccent = style == .party && pendingSnare > 0.52 ? 1 : 0
+            let dropAccent = style == .party && section == .drop && downbeat ? 2 : 0
+            let offset = lightIndex + partyAccent + dropAccent
+            let previousColor = colors[(previousColorIndex + offset) % colors.count]
+            let nextColor = colors[(currentColorIndex + offset) % colors.count]
+            let individualColor = interpolate(
+                previousColor,
+                nextColor,
+                progress: transitionProgress
+            )
+            let previousPrimary = colors[previousColorIndex % colors.count]
+            let nextPrimary = colors[currentColorIndex % colors.count]
+            let primaryColor = interpolate(
+                previousPrimary,
+                nextPrimary,
+                progress: transitionProgress
+            )
+            let renderedColor = interpolate(
+                primaryColor,
+                individualColor,
+                progress: colorSeparation
+            )
 
-            let quietBase = 10 + 22 * adaptiveLevel
-            let contrast = (34 + 38 * strength) * pulse
-            var brightness = quietBase
-            if isActive {
-                brightness += contrast
-                brightness += 15 * pendingKick
-            } else {
-                brightness += 7 * pulse
-                brightness += 12 * pendingHat
+            let quietBase: Float = style == .ambient
+                ? 16 + 28 * adaptiveLevel
+                : 10 + 22 * adaptiveLevel
+            let pulseRange = (18 + 54 * strength) * rhythmicScale * pulse
+            var brightness = quietBase + pulseRange * (0.34 + 0.66 * activeWeight)
+            brightness += 15 * pendingKick * rhythmicScale * activeWeight
+            if !isActive {
+                brightness += 10 * pendingHat * rhythmicScale
             }
 
             switch section {
             case .listening:
-                brightness = min(brightness, 38)
+                brightness = min(brightness, style == .party ? 42 : 52)
             case .breakdown:
-                brightness = 12 + 30 * adaptiveLevel + (isActive ? 14 * pulse : 0)
+                brightness = 16 + 34 * adaptiveLevel
+                    + 12 * pulse * rhythmicScale * activeWeight
             case .build:
-                brightness += 8 * strength
+                brightness += 8 * strength * rhythmicScale
             case .groove:
                 break
             case .drop:
-                brightness += downbeat ? 18 * strength : 7 * strength
+                brightness += (downbeat ? 18 : 7) * strength * rhythmicScale
             }
 
             frames.append(
                 PartyLightFrame(
-                    color: colors[colorIndex],
+                    color: renderedColor,
                     brightness: Int(min(100, max(10, brightness.rounded())))
                 )
             )
@@ -230,6 +309,7 @@ final class PartyLightEngine {
             bpm: currentBPM,
             beatConfidence: beatConfidence,
             section: section,
+            motionAmount: motionAmount,
             triggeredBeat: triggeredBeat
         )
     }
@@ -260,6 +340,154 @@ final class PartyLightEngine {
         adaptiveLevel += (normalized - adaptiveLevel) * (normalized > adaptiveLevel ? 0.42 : 0.11)
         shortEnergy += (adaptiveLevel - shortEnergy) * 0.16
         longEnergy += (adaptiveLevel - longEnergy) * 0.018
+    }
+
+    private func updateMusicalCharacter(_ features: AudioFeatures, at timestamp: TimeInterval) {
+        let transient = max(
+            features.lowOnset,
+            features.midOnset,
+            features.highOnset,
+            features.onsetStrength
+        )
+        percussiveActivity += (transient - percussiveActivity)
+            * (transient > percussiveActivity ? 0.2 : 0.025)
+
+        if transient > 0.28,
+           lastOnsetTime.map({ timestamp - $0 >= 0.12 }) ?? true {
+            onsetTimes.append(timestamp)
+            lastOnsetTime = timestamp
+        }
+        onsetTimes.removeAll { $0 < timestamp - 6 }
+
+        let total = max(0.001, features.bass + features.midrange + features.treble)
+        let currentProfile = [
+            features.bass / total,
+            features.midrange / total,
+            features.treble / total
+        ]
+        guard hasTimbreProfile else {
+            timbreProfile = currentProfile
+            hasTimbreProfile = true
+            return
+        }
+
+        var squaredDistance: Float = 0
+        for index in currentProfile.indices {
+            let difference = currentProfile[index] - timbreProfile[index]
+            squaredDistance += difference * difference
+            timbreProfile[index] += difference * 0.012
+        }
+        let timbreChange = min(1, sqrt(squaredDistance) * 2.5)
+        let energyChange = min(1, abs(shortEnergy - longEnergy) * 1.8)
+        let novelty = min(1, timbreChange * 0.72 + energyChange * 0.28)
+        structuralNovelty += (novelty - structuralNovelty)
+            * (novelty > structuralNovelty ? 0.28 : 0.025)
+    }
+
+    private func updateMotionAmount() {
+        let target: Float
+        switch style {
+        case .ambient:
+            target = 0.06
+        case .party:
+            target = 1
+        case .adaptive:
+            let onsetRate = Float(onsetTimes.count) / 6
+            let rhythmicDensity = min(1, onsetRate / 3.2)
+            var adaptiveTarget = beatConfidence * 0.43
+                + percussiveActivity * 0.37
+                + rhythmicDensity * 0.2
+            switch section {
+            case .listening:
+                adaptiveTarget *= 0.55
+            case .breakdown:
+                adaptiveTarget *= 0.28
+            case .build:
+                adaptiveTarget = min(1, adaptiveTarget + 0.12)
+            case .groove:
+                break
+            case .drop:
+                adaptiveTarget = max(0.84, adaptiveTarget)
+            }
+            target = adaptiveTarget
+        }
+
+        motionAmount += (target - motionAmount)
+            * (target > motionAmount ? 0.08 : 0.022)
+        motionAmount = min(1, max(0, motionAmount))
+    }
+
+    private func updateColorState(
+        at timestamp: TimeInterval,
+        bar: Int,
+        triggeredBeat: Bool,
+        colorCount: Int
+    ) {
+        guard colorCount > 0 else { return }
+        guard colorChangedAt != nil else {
+            currentColorIndex = 0
+            previousColorIndex = 0
+            colorChangedAt = timestamp
+            lastPartyBar = bar
+            renderedStyle = style
+            return
+        }
+
+        if renderedStyle != style {
+            renderedStyle = style
+            previousColorIndex = currentColorIndex
+            colorChangedAt = timestamp
+            lastPartyBar = bar
+        }
+
+        let dwell = timestamp - (colorChangedAt ?? timestamp)
+        let shouldAdvance: Bool
+        switch style {
+        case .party:
+            shouldAdvance = triggeredBeat && bar != lastPartyBar
+        case .ambient:
+            shouldAdvance = dwell >= 12
+                && ((triggeredBeat && structuralNovelty > 0.52) || dwell >= 30)
+        case .adaptive:
+            let minimumDwell = mix(12, 4, amount: motionAmount)
+            let maximumDwell = mix(28, 10, amount: motionAmount)
+            let noveltyThreshold = mix(0.55, 0.34, amount: motionAmount)
+            shouldAdvance = dwell >= Double(minimumDwell)
+                && ((triggeredBeat && structuralNovelty > noveltyThreshold)
+                    || dwell >= Double(maximumDwell))
+        }
+
+        guard shouldAdvance else { return }
+        previousColorIndex = currentColorIndex
+        currentColorIndex = (currentColorIndex + 1) % colorCount
+        colorChangedAt = timestamp
+        lastPartyBar = bar
+    }
+
+    private func colorTransitionProgress(at timestamp: TimeInterval) -> Float {
+        guard let colorChangedAt else { return 1 }
+        let duration: TimeInterval
+        switch style {
+        case .ambient:
+            duration = 3
+        case .adaptive:
+            duration = Double(mix(2.8, 0.65, amount: motionAmount))
+        case .party:
+            duration = 0.12
+        }
+        return Float(min(1, max(0, (timestamp - colorChangedAt) / duration)))
+    }
+
+    private func interpolate(_ from: PartyRGB, _ to: PartyRGB, progress: Float) -> PartyRGB {
+        PartyRGB(
+            red: Int(mix(Float(from.red), Float(to.red), amount: progress).rounded()),
+            green: Int(mix(Float(from.green), Float(to.green), amount: progress).rounded()),
+            blue: Int(mix(Float(from.blue), Float(to.blue), amount: progress).rounded())
+        )
+    }
+
+    private func mix(_ from: Float, _ to: Float, amount: Float) -> Float {
+        from + (to - from) * min(1, max(0, amount))
     }
 
     private func registerBeatCandidate(at timestamp: TimeInterval, strength: Float) {

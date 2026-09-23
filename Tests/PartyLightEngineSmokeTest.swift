@@ -4,12 +4,15 @@ import Foundation
 struct PartyLightEngineSmokeTest {
     static func main() {
         checkTempoLockAndTwoLightContrast()
+        checkAmbientColorHoldAndSharedMotion()
+        checkAdaptiveMotionResponse()
         checkBreakdownDetection()
         print("Party light engine smoke test passed")
     }
 
     private static func checkTempoLockAndTwoLightContrast() {
         let engine = PartyLightEngine()
+        engine.style = .party
         let start = Date(timeIntervalSinceReferenceDate: 10_000)
 
         for beat in 0..<10 {
@@ -43,6 +46,75 @@ struct PartyLightEngineSmokeTest {
         let contrast = abs(output.frames[0].brightness - output.frames[1].brightness)
         guard contrast >= 25 else {
             fputs("Expected alternating bulb contrast, got \(contrast)\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func checkAmbientColorHoldAndSharedMotion() {
+        let engine = PartyLightEngine()
+        engine.style = .ambient
+        let start = Date(timeIntervalSinceReferenceDate: 15_000)
+        var firstFrames: [PartyLightFrame] = []
+        var lastFrames: [PartyLightFrame] = []
+
+        for beat in 0..<15 {
+            let date = start.addingTimeInterval(Double(beat) * 0.5)
+            engine.observe(
+                feature(
+                    at: date,
+                    level: 0.55,
+                    lowOnset: 0.7,
+                    midOnset: beat.isMultiple(of: 2) ? 0.55 : 0.1,
+                    isBeat: true
+                )
+            )
+            let frames = engine.render(lightCount: 2, at: date).frames
+            if beat == 0 {
+                firstFrames = frames
+            }
+            lastFrames = frames
+        }
+
+        guard firstFrames.map(\.color) == lastFrames.map(\.color) else {
+            fputs("Expected Ambient to hold its colours across several bars\n", stderr)
+            exit(1)
+        }
+        let contrast = abs(lastFrames[0].brightness - lastFrames[1].brightness)
+        guard contrast <= 5 else {
+            fputs("Expected Ambient bulbs to move together, got contrast \(contrast)\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func checkAdaptiveMotionResponse() {
+        let engine = PartyLightEngine()
+        engine.style = .adaptive
+        let start = Date(timeIntervalSinceReferenceDate: 17_000)
+
+        for beat in 0..<18 {
+            let date = start.addingTimeInterval(Double(beat) * 0.5)
+            engine.observe(
+                feature(
+                    at: date,
+                    level: 0.72,
+                    lowOnset: 0.92,
+                    midOnset: 0.66,
+                    isBeat: true
+                )
+            )
+        }
+
+        let output = engine.render(
+            lightCount: 2,
+            at: start.addingTimeInterval(8.5)
+        )
+        guard output.motionAmount > 0.55 else {
+            fputs("Expected Adaptive to increase motion for a percussive track, got \(output.motionAmount)\n", stderr)
+            exit(1)
+        }
+        let contrast = abs(output.frames[0].brightness - output.frames[1].brightness)
+        guard contrast >= 18 else {
+            fputs("Expected Adaptive rhythmic contrast, got \(contrast)\n", stderr)
             exit(1)
         }
     }

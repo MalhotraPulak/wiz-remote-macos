@@ -46,7 +46,7 @@ struct MusicSyncPanel: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Music Sync Lab")
                         .font(.system(size: 13, weight: .semibold))
-                    Text(controller.isRunning ? syncSummary : "Beat-aware two-light party mode")
+                    Text(controller.isRunning ? syncSummary : "Adaptive, ambient, and party styles")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -122,6 +122,25 @@ struct MusicSyncPanel: View {
 
     private var partyControls: some View {
         VStack(spacing: 8) {
+            HStack(spacing: 9) {
+                Text("Style")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Picker("Style", selection: $controller.syncStyle) {
+                    ForEach(MusicSyncStyle.allCases) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Text(styleDescription)
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
             HStack {
                 Text("Palette")
                     .font(.system(size: 10, weight: .medium))
@@ -187,10 +206,22 @@ struct MusicSyncPanel: View {
     }
 
     private var syncSummary: String {
+        let motion = "\(Int(controller.motionAmount * 100))% motion"
         if let bpm = controller.estimatedBPM {
-            return "\(controller.partySection.rawValue) • \(Int(bpm.rounded())) BPM • \(Int(controller.beatConfidence * 100))% lock"
+            return "\(controller.syncStyle.rawValue) • \(Int(bpm.rounded())) BPM • \(motion)"
         }
-        return "\(controller.partySection.rawValue) • finding the beat"
+        return "\(controller.syncStyle.rawValue) • \(controller.partySection.rawValue) • \(motion)"
+    }
+
+    private var styleDescription: String {
+        switch controller.syncStyle {
+        case .adaptive:
+            return "Blends slow ambience and rhythmic movement to match the track."
+        case .ambient:
+            return "Long colour holds, gentle fades, and shared brightness pulses."
+        case .party:
+            return "Fast bar changes, alternating bulbs, and strong beat accents."
+        }
     }
 }
 

@@ -19,8 +19,10 @@ final class MusicSyncController: ObservableObject {
     @Published private(set) var estimatedBPM: Double?
     @Published private(set) var beatConfidence: Float = 0
     @Published private(set) var partySection = PartySection.listening
+    @Published private(set) var motionAmount: Float = 0
     @Published var updateRate = 10
     @Published var sendsToLights = false
+    @Published var syncStyle = MusicSyncStyle.adaptive
     @Published var partyPalette = PartyPalette.neon
     @Published var partyIntensity = 0.85
 
@@ -109,6 +111,7 @@ final class MusicSyncController: ObservableObject {
         resetMetrics()
         partyEngine.palette = partyPalette
         partyEngine.intensity = Float(partyIntensity)
+        partyEngine.style = syncStyle
 
         do {
             try audioCapture.start { [weak self] features in
@@ -147,6 +150,7 @@ final class MusicSyncController: ObservableObject {
         estimatedBPM = nil
         beatConfidence = 0
         partySection = .listening
+        motionAmount = 0
         statusMessage = message ?? (controlledLights
             ? "Stopped and restored the selected lights."
             : "System-audio capture stopped.")
@@ -167,6 +171,7 @@ final class MusicSyncController: ObservableObject {
 
     private func receive(_ features: AudioFeatures) {
         latestFeatures = features
+        partyEngine.style = syncStyle
         partyEngine.observe(features)
         level = features.level
         bass = features.bass
@@ -176,6 +181,7 @@ final class MusicSyncController: ObservableObject {
         estimatedBPM = partyEngine.currentBPM
         beatConfidence = partyEngine.beatConfidence
         partySection = partyEngine.currentSection
+        motionAmount = partyEngine.motionAmount
         if isRunning, !sendsToLights {
             statusMessage = "Audio is live. Enable light output after checking the meters."
         }
@@ -193,6 +199,7 @@ final class MusicSyncController: ObservableObject {
 
         partyEngine.palette = partyPalette
         partyEngine.intensity = Float(partyIntensity)
+        partyEngine.style = syncStyle
         let partyOutput = partyEngine.render(
             lightCount: targets.count,
             at: latestFeatures.capturedAt
@@ -214,6 +221,7 @@ final class MusicSyncController: ObservableObject {
         estimatedBPM = partyOutput.bpm
         beatConfidence = partyOutput.beatConfidence
         partySection = partyOutput.section
+        motionAmount = partyOutput.motionAmount
         isBeat = partyOutput.triggeredBeat
         framesSent += 1
         packetsSent += result.packetsSent
@@ -235,6 +243,7 @@ final class MusicSyncController: ObservableObject {
         estimatedBPM = nil
         beatConfidence = 0
         partySection = .listening
+        motionAmount = 0
         partyEngine.reset()
     }
 }
