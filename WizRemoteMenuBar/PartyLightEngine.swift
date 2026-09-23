@@ -56,6 +56,95 @@ enum MusicSyncStyle: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+struct MusicSyncPresetSettings: Sendable {
+    let style: MusicSyncStyle
+    let palette: PartyPalette
+    let intensity: Double
+    let colorPace: Double
+    let motion: Double
+    let minimumBrightness: Double
+    let maximumBrightness: Double
+}
+
+enum MusicSyncPreset: String, CaseIterable, Identifiable, Sendable {
+    case custom = "Custom"
+    case rock = "Rock"
+    case softRock = "Soft Rock"
+    case hipHop = "Hip-Hop"
+    case pop = "Pop"
+    case bollywood = "Bollywood"
+    case indianElectronic = "Indian Electronic"
+
+    var id: String { rawValue }
+
+    var settings: MusicSyncPresetSettings? {
+        switch self {
+        case .custom:
+            return nil
+        case .rock:
+            return MusicSyncPresetSettings(
+                style: .adaptive,
+                palette: .sunset,
+                intensity: 0.78,
+                colorPace: 0.38,
+                motion: 0.62,
+                minimumBrightness: 15,
+                maximumBrightness: 88
+            )
+        case .softRock:
+            return MusicSyncPresetSettings(
+                style: .adaptive,
+                palette: .sunset,
+                intensity: 0.62,
+                colorPace: 0.18,
+                motion: 0.3,
+                minimumBrightness: 18,
+                maximumBrightness: 65
+            )
+        case .hipHop:
+            return MusicSyncPresetSettings(
+                style: .adaptive,
+                palette: .club,
+                intensity: 0.86,
+                colorPace: 0.42,
+                motion: 0.72,
+                minimumBrightness: 10,
+                maximumBrightness: 92
+            )
+        case .pop:
+            return MusicSyncPresetSettings(
+                style: .adaptive,
+                palette: .neon,
+                intensity: 0.76,
+                colorPace: 0.55,
+                motion: 0.58,
+                minimumBrightness: 15,
+                maximumBrightness: 85
+            )
+        case .bollywood:
+            return MusicSyncPresetSettings(
+                style: .adaptive,
+                palette: .sunset,
+                intensity: 0.8,
+                colorPace: 0.5,
+                motion: 0.62,
+                minimumBrightness: 15,
+                maximumBrightness: 90
+            )
+        case .indianElectronic:
+            return MusicSyncPresetSettings(
+                style: .party,
+                palette: .cyber,
+                intensity: 0.92,
+                colorPace: 0.78,
+                motion: 0.88,
+                minimumBrightness: 10,
+                maximumBrightness: 100
+            )
+        }
+    }
+}
+
 enum PartySection: String, Sendable {
     case listening = "Listening"
     case breakdown = "Breakdown"
@@ -85,6 +174,10 @@ final class PartyLightEngine {
     var palette: PartyPalette = .neon
     var intensity: Float = 0.85
     var style: MusicSyncStyle = .adaptive
+    var colorPace: Float = 0.5
+    var motionBias: Float = 0.5
+    var minimumBrightness: Float = 10
+    var maximumBrightness: Float = 100
 
     private var levelFloor: Float = 0
     private var levelCeiling: Float = 0
@@ -225,16 +318,21 @@ final class PartyLightEngine {
         case .adaptive:
             rhythmicScale = 0.22 + 0.78 * motionAmount
             alternation = 0.08 + 0.92 * motionAmount
-            colorSeparation = 0.25 + 0.75 * motionAmount
+            colorSeparation = 0.45
         case .ambient:
-            rhythmicScale = 0.24
-            alternation = 0.05
+            rhythmicScale = 0.2 + 0.48 * motionAmount
+            alternation = 0.04 + 0.46 * motionAmount
             colorSeparation = 0.2
         case .party:
-            rhythmicScale = 1
-            alternation = 1
+            rhythmicScale = 0.3 + 0.7 * motionAmount
+            alternation = 0.12 + 0.88 * motionAmount
             colorSeparation = 1
         }
+
+        let requestedMinimum = min(100, max(10, minimumBrightness))
+        let requestedMaximum = min(100, max(10, maximumBrightness))
+        let brightnessFloor = min(requestedMinimum, requestedMaximum)
+        let brightnessCeiling = max(requestedMinimum, requestedMaximum)
 
         var frames: [PartyLightFrame] = []
         frames.reserveCapacity(lightCount)
@@ -294,7 +392,12 @@ final class PartyLightEngine {
             frames.append(
                 PartyLightFrame(
                     color: renderedColor,
-                    brightness: Int(min(100, max(10, brightness.rounded())))
+                    brightness: Int(
+                        min(
+                            brightnessCeiling,
+                            max(brightnessFloor, brightness.rounded())
+                        )
+                    )
                 )
             )
         }
@@ -412,9 +515,19 @@ final class PartyLightEngine {
             target = adaptiveTarget
         }
 
-        motionAmount += (target - motionAmount)
-            * (target > motionAmount ? 0.08 : 0.022)
+        let adjustedTarget = applyMotionBias(to: target)
+        let riseCoefficient: Float = style == .party ? 0.2 : 0.08
+        motionAmount += (adjustedTarget - motionAmount)
+            * (adjustedTarget > motionAmount ? riseCoefficient : 0.022)
         motionAmount = min(1, max(0, motionAmount))
+    }
+
+    private func applyMotionBias(to value: Float) -> Float {
+        let bias = min(1, max(0, motionBias))
+        if bias < 0.5 {
+            return value * (bias / 0.5)
+        }
+        return value + (1 - value) * ((bias - 0.5) / 0.5)
     }
 
     private func updateColorState(
@@ -424,11 +537,12 @@ final class PartyLightEngine {
         colorCount: Int
     ) {
         guard colorCount > 0 else { return }
+        let partyCycle = partyColorCycle(for: bar)
         guard colorChangedAt != nil else {
             currentColorIndex = 0
             previousColorIndex = 0
             colorChangedAt = timestamp
-            lastPartyBar = bar
+            lastPartyBar = partyCycle
             renderedStyle = style
             return
         }
@@ -437,31 +551,33 @@ final class PartyLightEngine {
             renderedStyle = style
             previousColorIndex = currentColorIndex
             colorChangedAt = timestamp
-            lastPartyBar = bar
+            lastPartyBar = partyCycle
         }
 
         let dwell = timestamp - (colorChangedAt ?? timestamp)
+        let dwellScale = Double(colorDwellScale())
         let shouldAdvance: Bool
         switch style {
         case .party:
-            shouldAdvance = triggeredBeat && bar != lastPartyBar
+            shouldAdvance = triggeredBeat && partyCycle != lastPartyBar
         case .ambient:
-            shouldAdvance = dwell >= 12
-                && ((triggeredBeat && structuralNovelty > 0.52) || dwell >= 30)
+            shouldAdvance = dwell >= 12 * dwellScale
+                && ((triggeredBeat && structuralNovelty > 0.52)
+                    || dwell >= 30 * dwellScale)
         case .adaptive:
-            let minimumDwell = mix(12, 4, amount: motionAmount)
-            let maximumDwell = mix(28, 10, amount: motionAmount)
+            let minimumDwell = Double(mix(12, 4, amount: motionAmount)) * dwellScale
+            let maximumDwell = Double(mix(28, 10, amount: motionAmount)) * dwellScale
             let noveltyThreshold = mix(0.55, 0.34, amount: motionAmount)
-            shouldAdvance = dwell >= Double(minimumDwell)
+            shouldAdvance = dwell >= minimumDwell
                 && ((triggeredBeat && structuralNovelty > noveltyThreshold)
-                    || dwell >= Double(maximumDwell))
+                    || dwell >= maximumDwell)
         }
 
         guard shouldAdvance else { return }
         previousColorIndex = currentColorIndex
         currentColorIndex = (currentColorIndex + 1) % colorCount
         colorChangedAt = timestamp
-        lastPartyBar = bar
+        lastPartyBar = partyCycle
     }
 
     private func colorTransitionProgress(at timestamp: TimeInterval) -> Float {
@@ -475,7 +591,37 @@ final class PartyLightEngine {
         case .party:
             duration = 0.12
         }
-        return Float(min(1, max(0, (timestamp - colorChangedAt) / duration)))
+        let adjustedDuration = duration * Double(colorFadeScale())
+        return Float(min(1, max(0, (timestamp - colorChangedAt) / adjustedDuration)))
+    }
+
+    private func partyColorCycle(for bar: Int) -> Int {
+        let pace = min(1, max(0, colorPace))
+        let barsPerColor: Int
+        if pace < 0.2 {
+            barsPerColor = 4
+        } else if pace < 0.5 {
+            barsPerColor = 2
+        } else {
+            barsPerColor = 1
+        }
+        return bar / barsPerColor
+    }
+
+    private func colorDwellScale() -> Float {
+        let pace = min(1, max(0, colorPace))
+        if pace < 0.5 {
+            return mix(2, 1, amount: pace * 2)
+        }
+        return mix(1, 0.35, amount: (pace - 0.5) * 2)
+    }
+
+    private func colorFadeScale() -> Float {
+        let pace = min(1, max(0, colorPace))
+        if pace < 0.5 {
+            return mix(1.6, 1, amount: pace * 2)
+        }
+        return mix(1, 0.4, amount: (pace - 0.5) * 2)
     }
 
     private func interpolate(_ from: PartyRGB, _ to: PartyRGB, progress: Float) -> PartyRGB {

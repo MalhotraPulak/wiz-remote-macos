@@ -90,6 +90,17 @@ Three rendering styles are available:
 - **Party** retains fast bar-based colour changes, alternating lights, and strong
   beat/drop accents for dance music.
 
+The creative controls are independent: **Color pace** changes palette dwell and
+fade duration without suppressing brightness pulses; **Motion** biases the bulbs
+toward shared calm movement or active alternation; and the **Brightness** range
+hard-clamps every generated frame between the selected minimum and maximum.
+
+Genre presets provide editable starting points for **Rock**, **Soft Rock**,
+**Hip-Hop**, **Pop**, **Bollywood**, and **Indian Electronic**. Selecting one
+applies a coordinated style, palette, intensity, color pace, motion bias, and
+brightness range. Changing any of those values afterward marks the setup as
+**Custom**.
+
 1. Leave **Send UDP colours to selected lights** off and start capture.
 2. Approve **System Audio Recording** when macOS asks, then play audio and check
    the level, bass, mids, high, and beat indicators.

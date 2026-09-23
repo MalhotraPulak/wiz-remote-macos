@@ -122,6 +122,29 @@ struct MusicSyncPanel: View {
 
     private var partyControls: some View {
         VStack(spacing: 8) {
+            HStack {
+                Text("Preset")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Picker(
+                    "Preset",
+                    selection: Binding(
+                        get: { controller.selectedPreset },
+                        set: { controller.applyPreset($0) }
+                    )
+                ) {
+                    ForEach(MusicSyncPreset.allCases) { preset in
+                        Text(preset.rawValue).tag(preset)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 150)
+            }
+
             HStack(spacing: 9) {
                 Text("Style")
                     .font(.system(size: 10, weight: .medium))
@@ -171,7 +194,65 @@ struct MusicSyncPanel: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 30, alignment: .trailing)
             }
+
+            ControlValueRow(
+                label: "Color pace",
+                value: $controller.colorPace,
+                range: 0...1,
+                valueText: "\(Int(controller.colorPace * 100))%"
+            )
+
+            ControlValueRow(
+                label: "Motion",
+                value: $controller.motionBias,
+                range: 0...1,
+                valueText: "\(Int(controller.motionBias * 100))%"
+            )
+
+            brightnessLimits
         }
+    }
+
+    private var brightnessLimits: some View {
+        HStack(spacing: 6) {
+            Text("Brightness")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .leading)
+
+            Text("\(Int(controller.minimumBrightness))")
+                .font(.system(size: 8, design: .monospaced))
+                .frame(width: 18, alignment: .trailing)
+
+            Slider(value: minimumBrightnessBinding, in: 10...95)
+                .controlSize(.small)
+                .help("Minimum brightness")
+
+            Text("–")
+                .foregroundStyle(.secondary)
+
+            Slider(value: maximumBrightnessBinding, in: 15...100)
+                .controlSize(.small)
+                .help("Maximum brightness")
+
+            Text("\(Int(controller.maximumBrightness))%")
+                .font(.system(size: 8, design: .monospaced))
+                .frame(width: 28, alignment: .trailing)
+        }
+    }
+
+    private var minimumBrightnessBinding: Binding<Double> {
+        Binding(
+            get: { controller.minimumBrightness },
+            set: { controller.minimumBrightness = min($0, controller.maximumBrightness - 5) }
+        )
+    }
+
+    private var maximumBrightnessBinding: Binding<Double> {
+        Binding(
+            get: { controller.maximumBrightness },
+            set: { controller.maximumBrightness = max($0, controller.minimumBrightness + 5) }
+        )
     }
 
     private var meters: some View {
@@ -221,6 +302,30 @@ struct MusicSyncPanel: View {
             return "Long colour holds, gentle fades, and shared brightness pulses."
         case .party:
             return "Fast bar changes, alternating bulbs, and strong beat accents."
+        }
+    }
+}
+
+private struct ControlValueRow: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let valueText: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .leading)
+
+            Slider(value: $value, in: range)
+                .controlSize(.small)
+
+            Text(valueText)
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, alignment: .trailing)
         }
     }
 }

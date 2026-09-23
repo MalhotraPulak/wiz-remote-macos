@@ -6,6 +6,10 @@ struct PartyLightEngineSmokeTest {
         checkTempoLockAndTwoLightContrast()
         checkAmbientColorHoldAndSharedMotion()
         checkAdaptiveMotionResponse()
+        checkColorPaceControl()
+        checkMotionBiasControl()
+        checkBrightnessLimits()
+        checkGenrePresetDefinitions()
         checkBreakdownDetection()
         print("Party light engine smoke test passed")
     }
@@ -115,6 +119,139 @@ struct PartyLightEngineSmokeTest {
         let contrast = abs(output.frames[0].brightness - output.frames[1].brightness)
         guard contrast >= 18 else {
             fputs("Expected Adaptive rhythmic contrast, got \(contrast)\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func checkColorPaceControl() {
+        let slow = PartyLightEngine()
+        slow.style = .party
+        slow.colorPace = 0
+        let fast = PartyLightEngine()
+        fast.style = .party
+        fast.colorPace = 1
+        let start = Date(timeIntervalSinceReferenceDate: 18_000)
+        var slowFirst: PartyRGB?
+        var slowLast: PartyRGB?
+        var fastFirst: PartyRGB?
+        var fastLast: PartyRGB?
+
+        for beat in 0..<7 {
+            let date = start.addingTimeInterval(Double(beat) * 0.5)
+            let audio = feature(
+                at: date,
+                level: 0.68,
+                lowOnset: 0.86,
+                isBeat: true
+            )
+            slow.observe(audio)
+            fast.observe(audio)
+            let slowColor = slow.render(lightCount: 2, at: date).frames[0].color
+            let fastColor = fast.render(lightCount: 2, at: date).frames[0].color
+            if beat == 0 {
+                slowFirst = slowColor
+                fastFirst = fastColor
+            }
+            slowLast = slowColor
+            fastLast = fastColor
+        }
+
+        guard slowFirst == slowLast else {
+            fputs("Expected slow Color Pace to hold the palette colour\n", stderr)
+            exit(1)
+        }
+        guard fastFirst != fastLast else {
+            fputs("Expected fast Color Pace to advance the palette colour\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func checkMotionBiasControl() {
+        let calm = PartyLightEngine()
+        calm.style = .party
+        calm.motionBias = 0
+        let active = PartyLightEngine()
+        active.style = .party
+        active.motionBias = 1
+        let start = Date(timeIntervalSinceReferenceDate: 19_000)
+
+        for beat in 0..<12 {
+            let date = start.addingTimeInterval(Double(beat) * 0.5)
+            let audio = feature(
+                at: date,
+                level: 0.7,
+                lowOnset: 0.9,
+                isBeat: true
+            )
+            calm.observe(audio)
+            active.observe(audio)
+        }
+
+        let calmOutput = calm.render(lightCount: 2, at: start.addingTimeInterval(5.5))
+        let activeOutput = active.render(lightCount: 2, at: start.addingTimeInterval(5.5))
+        guard calmOutput.motionAmount < 0.05, activeOutput.motionAmount > 0.6 else {
+            fputs(
+                "Expected Motion to bias choreography, got calm=\(calmOutput.motionAmount), active=\(activeOutput.motionAmount)\n",
+                stderr
+            )
+            exit(1)
+        }
+    }
+
+    private static func checkBrightnessLimits() {
+        let engine = PartyLightEngine()
+        engine.style = .party
+        engine.minimumBrightness = 35
+        engine.maximumBrightness = 55
+        let start = Date(timeIntervalSinceReferenceDate: 19_500)
+
+        for beat in 0..<10 {
+            engine.observe(
+                feature(
+                    at: start.addingTimeInterval(Double(beat) * 0.5),
+                    level: 0.9,
+                    lowOnset: 1,
+                    isBeat: true
+                )
+            )
+        }
+
+        let output = engine.render(lightCount: 2, at: start.addingTimeInterval(4.5))
+        guard output.frames.allSatisfy({ (35...55).contains($0.brightness) }) else {
+            fputs("Expected every frame inside the configured brightness limits\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func checkGenrePresetDefinitions() {
+        let genres = MusicSyncPreset.allCases.filter { $0 != .custom }
+        guard genres.count == 6 else {
+            fputs("Expected six genre presets, got \(genres.count)\n", stderr)
+            exit(1)
+        }
+
+        for genre in genres {
+            guard let settings = genre.settings,
+                  (0...1).contains(settings.intensity),
+                  (0...1).contains(settings.colorPace),
+                  (0...1).contains(settings.motion),
+                  settings.minimumBrightness >= 10,
+                  settings.maximumBrightness <= 100,
+                  settings.minimumBrightness < settings.maximumBrightness else {
+                fputs("Invalid settings for \(genre.rawValue)\n", stderr)
+                exit(1)
+            }
+        }
+
+        guard let softRock = MusicSyncPreset.softRock.settings,
+              let rock = MusicSyncPreset.rock.settings,
+              let hipHop = MusicSyncPreset.hipHop.settings,
+              let indianElectronic = MusicSyncPreset.indianElectronic.settings,
+              softRock.colorPace < rock.colorPace,
+              softRock.motion < hipHop.motion,
+              indianElectronic.style == .party,
+              indianElectronic.palette == .cyber else {
+            fputs("Genre presets lost their intended relative character\n", stderr)
             exit(1)
         }
     }
