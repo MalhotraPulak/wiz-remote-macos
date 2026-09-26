@@ -1,9 +1,21 @@
+import AppKit
 import SwiftUI
 
 struct MusicSyncPanel: View {
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var controller: MusicSyncController
     let bulbs: [WizBulb]
-    @State private var isExpanded = false
+    @State private var isExpanded: Bool
+
+    init(
+        controller: MusicSyncController,
+        bulbs: [WizBulb],
+        initiallyExpanded: Bool = false
+    ) {
+        _controller = ObservedObject(wrappedValue: controller)
+        self.bulbs = bulbs
+        _isExpanded = State(initialValue: initiallyExpanded)
+    }
 
     private var lightingDevices: [WizBulb] {
         bulbs.filter(\.isLightingDevice)
@@ -283,6 +295,16 @@ struct MusicSyncPanel: View {
                     && controller.sendsToLights
                     && controller.selectedBulbIDs.isEmpty
             )
+
+            Button {
+                openWindow(id: "music-sync-dashboard")
+                NSApplication.shared.activate(ignoringOtherApps: true)
+            } label: {
+                Image(systemName: "chart.xyaxis.line")
+                    .frame(width: 20)
+            }
+            .buttonStyle(.bordered)
+            .help("Open live music-sync dashboard")
         }
     }
 

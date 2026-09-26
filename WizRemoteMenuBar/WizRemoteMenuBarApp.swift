@@ -23,6 +23,11 @@ struct WizRemoteMenuBarApp: App {
                 }
         }
         .menuBarExtraStyle(.window)
+
+        Window("Music Sync Dashboard", id: "music-sync-dashboard") {
+            MusicSyncDashboardView(controller: musicSync)
+        }
+        .defaultSize(width: 1040, height: 760)
     }
 
     private var menuBarIcon: String {

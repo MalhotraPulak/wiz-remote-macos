@@ -36,10 +36,18 @@ swiftc \
     -sdk "$SDK_PATH" \
     -target "$ARCHITECTURE-apple-macosx13.0" \
     -framework AppKit \
+    -framework Accelerate \
     -framework AVFoundation \
+    -framework CoreAudio \
     -framework SwiftUI \
     "${SWIFT_EXTRA_OPTIONS[@]}" \
     "$PROJECT_DIR/WizRemote/BulbService.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/SystemAudioCapture.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/WizRealtimeSender.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/PartyLightEngine.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncController.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncPanel.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncDashboardView.swift" \
     "$PROJECT_DIR/WizRemote/ContentView.swift" \
     "$PROJECT_DIR/WizRemote/WizRemoteApp.swift" \
     -o "$BUILD_DIR/WizRemote"

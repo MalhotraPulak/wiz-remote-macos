@@ -47,6 +47,7 @@ swiftc \
     "$PROJECT_DIR/WizRemoteMenuBar/PartyLightEngine.swift" \
     "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncController.swift" \
     "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncPanel.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncDashboardView.swift" \
     "$PROJECT_DIR/WizRemoteMenuBar/MenuBarContentView.swift" \
     "$PROJECT_DIR/WizRemoteMenuBar/WizRemoteMenuBarApp.swift" \
     -o "$BUILD_DIR/WizRemoteMenuBar"

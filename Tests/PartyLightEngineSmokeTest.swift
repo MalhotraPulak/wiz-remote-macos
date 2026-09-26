@@ -51,6 +51,13 @@ struct PartyLightEngineSmokeTest {
             fputs("Expected two rendered light frames\n", stderr)
             exit(1)
         }
+        guard output.diagnostics.beatOrdinal == 10,
+              output.diagnostics.barIndex == 2,
+              output.diagnostics.activeLightIndex >= 0,
+              output.diagnostics.kickEnvelope > 0.5 else {
+            fputs("Expected dashboard choreography diagnostics to match the rendered beat\n", stderr)
+            exit(1)
+        }
         let contrast = abs(output.frames[0].brightness - output.frames[1].brightness)
         guard contrast >= 25 else {
             fputs("Expected alternating bulb contrast, got \(contrast)\n", stderr)

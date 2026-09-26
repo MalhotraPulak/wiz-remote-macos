@@ -159,6 +159,42 @@ struct PartyLightFrame: Equatable, Sendable {
     let brightness: Int
 }
 
+struct PartyDiagnostics: Sendable {
+    let rawLevel: Float
+    let normalizedLevel: Float
+    let shortEnergy: Float
+    let longEnergy: Float
+    let percussiveActivity: Float
+    let structuralNovelty: Float
+    let kickEnvelope: Float
+    let snareEnvelope: Float
+    let hatEnvelope: Float
+    let beatOrdinal: Int
+    let barIndex: Int
+    let beatPulse: Float
+    let activeLightIndex: Int
+    let colorIndex: Int
+    let colorTransition: Float
+
+    static let silence = PartyDiagnostics(
+        rawLevel: 0,
+        normalizedLevel: 0,
+        shortEnergy: 0,
+        longEnergy: 0,
+        percussiveActivity: 0,
+        structuralNovelty: 0,
+        kickEnvelope: 0,
+        snareEnvelope: 0,
+        hatEnvelope: 0,
+        beatOrdinal: 0,
+        barIndex: 0,
+        beatPulse: 0,
+        activeLightIndex: -1,
+        colorIndex: 0,
+        colorTransition: 0
+    )
+}
+
 struct PartyRenderOutput: Sendable {
     let frames: [PartyLightFrame]
     let bpm: Double?
@@ -166,6 +202,7 @@ struct PartyRenderOutput: Sendable {
     let section: PartySection
     let motionAmount: Float
     let triggeredBeat: Bool
+    let diagnostics: PartyDiagnostics
 }
 
 /// Turns audio analysis into a small lighting show rather than directly mapping
@@ -302,7 +339,14 @@ final class PartyLightEngine {
                 beatConfidence: beatConfidence,
                 section: section,
                 motionAmount: motionAmount,
-                triggeredBeat: false
+                triggeredBeat: false,
+                diagnostics: diagnostics(
+                    beatOrdinal: beatOrdinal,
+                    barIndex: max(0, beatOrdinal / 4),
+                    beatPulse: 0,
+                    activeLightIndex: -1,
+                    colorTransition: 0
+                )
             )
         }
 
@@ -361,10 +405,10 @@ final class PartyLightEngine {
 
         var frames: [PartyLightFrame] = []
         frames.reserveCapacity(lightCount)
+        let snareSwitchesSide = pendingSnare > 0.48
+        let activeLight = (timing.ordinal + (snareSwitchesSide ? 1 : 0)) % lightCount
 
         for lightIndex in 0..<lightCount {
-            let snareSwitchesSide = pendingSnare > 0.48
-            let activeLight = (timing.ordinal + (snareSwitchesSide ? 1 : 0)) % lightCount
             let isActive = downbeat || lightIndex == activeLight
             let activeWeight: Float = downbeat || isActive ? 1 : 1 - alternation
 
@@ -455,7 +499,14 @@ final class PartyLightEngine {
             beatConfidence: beatConfidence,
             section: section,
             motionAmount: motionAmount,
-            triggeredBeat: triggeredBeat
+            triggeredBeat: triggeredBeat,
+            diagnostics: diagnostics(
+                beatOrdinal: timing.ordinal,
+                barIndex: bar,
+                beatPulse: pulse,
+                activeLightIndex: downbeat ? -1 : activeLight,
+                colorTransition: transitionProgress
+            )
         )
     }
 
@@ -513,7 +564,40 @@ final class PartyLightEngine {
             beatConfidence: 0,
             section: .listening,
             motionAmount: 0,
-            triggeredBeat: false
+            triggeredBeat: false,
+            diagnostics: diagnostics(
+                beatOrdinal: 0,
+                barIndex: 0,
+                beatPulse: response,
+                activeLightIndex: -1,
+                colorTransition: 1
+            )
+        )
+    }
+
+    private func diagnostics(
+        beatOrdinal: Int,
+        barIndex: Int,
+        beatPulse: Float,
+        activeLightIndex: Int,
+        colorTransition: Float
+    ) -> PartyDiagnostics {
+        PartyDiagnostics(
+            rawLevel: latestLevel,
+            normalizedLevel: adaptiveLevel,
+            shortEnergy: shortEnergy,
+            longEnergy: longEnergy,
+            percussiveActivity: percussiveActivity,
+            structuralNovelty: structuralNovelty,
+            kickEnvelope: pendingKick,
+            snareEnvelope: pendingSnare,
+            hatEnvelope: pendingHat,
+            beatOrdinal: beatOrdinal,
+            barIndex: barIndex,
+            beatPulse: beatPulse,
+            activeLightIndex: activeLightIndex,
+            colorIndex: currentColorIndex,
+            colorTransition: colorTransition
         )
     }
 

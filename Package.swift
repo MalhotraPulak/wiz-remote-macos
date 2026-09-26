@@ -13,11 +13,38 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "WizRemote",
-            path: "WizRemote",
-            exclude: ["Assets.xcassets"],
+            path: ".",
+            exclude: [
+                ".agents",
+                ".build",
+                ".codex",
+                ".git",
+                ".gitignore",
+                "ATTRIBUTION.md",
+                "Packaging",
+                "README.md",
+                "Tests",
+                "dist",
+                "scripts",
+                "WizRemote/Assets.xcassets",
+                "WizRemoteMenuBar/LaunchAtLoginController.swift",
+                "WizRemoteMenuBar/MenuBarContentView.swift",
+                "WizRemoteMenuBar/WizRemoteMenuBarApp.swift"
+            ],
+            sources: [
+                "WizRemote/BulbService.swift",
+                "WizRemote/ContentView.swift",
+                "WizRemote/WizRemoteApp.swift",
+                "WizRemoteMenuBar/SystemAudioCapture.swift",
+                "WizRemoteMenuBar/WizRealtimeSender.swift",
+                "WizRemoteMenuBar/PartyLightEngine.swift",
+                "WizRemoteMenuBar/MusicSyncController.swift",
+                "WizRemoteMenuBar/MusicSyncPanel.swift",
+                "WizRemoteMenuBar/MusicSyncDashboardView.swift"
+            ],
             resources: [
-                .process("on.wav"),
-                .process("off.wav")
+                .process("WizRemote/on.wav"),
+                .process("WizRemote/off.wav")
             ]
         )
     ]

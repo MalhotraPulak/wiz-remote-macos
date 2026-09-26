@@ -2,6 +2,27 @@ import AppKit
 import Foundation
 import SwiftUI
 
+struct MusicSyncTelemetrySample: Identifiable, Sendable {
+    let id: Int
+    let capturedAt: Date
+    let level: Float
+    let bass: Float
+    let midrange: Float
+    let treble: Float
+    let kick: Float
+    let snare: Float
+    let hat: Float
+    let beat: Bool
+}
+
+struct MusicSyncBulbOutput: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let ipAddress: String?
+    let frame: PartyLightFrame
+    let isPreview: Bool
+}
+
 @MainActor
 final class MusicSyncController: ObservableObject {
     @Published private(set) var isRunning = false
@@ -12,6 +33,14 @@ final class MusicSyncController: ObservableObject {
     @Published private(set) var kickOnset: Float = 0
     @Published private(set) var snareOnset: Float = 0
     @Published private(set) var hatOnset: Float = 0
+    @Published private(set) var onsetStrength: Float = 0
+    @Published private(set) var lowOnset: Float = 0
+    @Published private(set) var midOnset: Float = 0
+    @Published private(set) var highOnset: Float = 0
+    @Published private(set) var audioBeatDetected = false
+    @Published private(set) var kickTriggered = false
+    @Published private(set) var snareTriggered = false
+    @Published private(set) var hatTriggered = false
     @Published private(set) var isBeat = false
     @Published private(set) var statusMessage = "Ready for a system-audio test."
     @Published private(set) var selectedBulbIDs: Set<String> = []
@@ -23,6 +52,10 @@ final class MusicSyncController: ObservableObject {
     @Published private(set) var beatConfidence: Float = 0
     @Published private(set) var partySection = PartySection.listening
     @Published private(set) var motionAmount: Float = 0
+    @Published private(set) var choreography = PartyDiagnostics.silence
+    @Published private(set) var bulbOutputs: [MusicSyncBulbOutput] = []
+    @Published private(set) var telemetryHistory: [MusicSyncTelemetrySample] = []
+    @Published private(set) var framesRendered = 0
     @Published private(set) var selectedPreset = MusicSyncPreset.custom
     @Published var updateRate = 10
     @Published var sendsToLights = false
@@ -57,6 +90,7 @@ final class MusicSyncController: ObservableObject {
     private var savedBulbStates: [WizBulb] = []
     private var initializedSelection = false
     private var isApplyingPreset = false
+    private var telemetrySequence = 0
     private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -168,11 +202,11 @@ final class MusicSyncController: ObservableObject {
         }
 
         isRunning = true
+        startSendTimer()
         if sendsToLights {
             statusMessage = "Capturing system audio locally at \(updateRate) updates/sec."
-            startSendTimer()
         } else {
-            statusMessage = "Capturing and analyzing audio locally; light output is disabled."
+            statusMessage = "Capturing, analyzing, and previewing locally; light output is disabled."
         }
     }
 
@@ -193,6 +227,11 @@ final class MusicSyncController: ObservableObject {
         beatConfidence = 0
         partySection = .listening
         motionAmount = 0
+        audioBeatDetected = false
+        kickTriggered = false
+        snareTriggered = false
+        hatTriggered = false
+        choreography = .silence
         statusMessage = message ?? (controlledLights
             ? "Stopped and restored the selected lights."
             : "System-audio capture stopped.")
@@ -223,7 +262,33 @@ final class MusicSyncController: ObservableObject {
         kickOnset = features.kickOnset
         snareOnset = features.snareOnset
         hatOnset = features.hatOnset
+        onsetStrength = features.onsetStrength
+        lowOnset = features.lowOnset
+        midOnset = features.midOnset
+        highOnset = features.highOnset
+        audioBeatDetected = features.isBeat
+        kickTriggered = features.isKick
+        snareTriggered = features.isSnare
+        hatTriggered = features.isHat
         isBeat = features.isBeat
+        telemetrySequence += 1
+        telemetryHistory.append(
+            MusicSyncTelemetrySample(
+                id: telemetrySequence,
+                capturedAt: features.capturedAt,
+                level: features.level,
+                bass: features.bass,
+                midrange: features.midrange,
+                treble: features.treble,
+                kick: features.kickOnset,
+                snare: features.snareOnset,
+                hat: features.hatOnset,
+                beat: features.isBeat
+            )
+        )
+        if telemetryHistory.count > 360 {
+            telemetryHistory.removeFirst(telemetryHistory.count - 360)
+        }
         estimatedBPM = partyEngine.currentBPM
         beatConfidence = partyEngine.beatConfidence
         partySection = partyEngine.currentSection
@@ -240,36 +305,59 @@ final class MusicSyncController: ObservableObject {
             return
         }
 
-        let targets = savedBulbStates
-        guard !targets.isEmpty else { return }
+        let targets = sendsToLights
+            ? savedBulbStates
+            : availableBulbs.filter { selectedBulbIDs.contains($0.id) }
+        let renderCount = max(2, targets.count)
 
         partyEngine.palette = partyPalette
         partyEngine.intensity = Float(partyIntensity)
         partyEngine.style = syncStyle
         applyCreativeControls()
         let partyOutput = partyEngine.render(
-            lightCount: targets.count,
+            lightCount: renderCount,
             at: latestFeatures.capturedAt
         )
         var framesByBulbID: [String: WizMusicFrame] = [:]
-        for (bulb, frame) in zip(targets, partyOutput.frames) {
-            framesByBulbID[bulb.id] = WizMusicFrame(
-                red: frame.color.red,
-                green: frame.color.green,
-                blue: frame.color.blue,
-                brightness: frame.brightness
+        bulbOutputs = partyOutput.frames.enumerated().map { index, frame in
+            if index < targets.count {
+                let bulb = targets[index]
+                framesByBulbID[bulb.id] = WizMusicFrame(
+                    red: frame.color.red,
+                    green: frame.color.green,
+                    blue: frame.color.blue,
+                    brightness: frame.brightness
+                )
+                return MusicSyncBulbOutput(
+                    id: bulb.id,
+                    name: bulb.moduleName ?? "WiZ light \(index + 1)",
+                    ipAddress: bulb.ipAddress,
+                    frame: frame,
+                    isPreview: !sendsToLights
+                )
+            }
+            return MusicSyncBulbOutput(
+                id: "preview-\(index)",
+                name: "Preview light \(index + 1)",
+                ipAddress: nil,
+                frame: frame,
+                isPreview: true
             )
         }
 
-        let result = sender.send(
-            framesByBulbID,
-            to: targets
-        )
         estimatedBPM = partyOutput.bpm
         beatConfidence = partyOutput.beatConfidence
         partySection = partyOutput.section
         motionAmount = partyOutput.motionAmount
+        choreography = partyOutput.diagnostics
         isBeat = partyOutput.triggeredBeat
+        framesRendered += 1
+
+        guard sendsToLights, !targets.isEmpty else { return }
+        let result = sender.send(
+            framesByBulbID,
+            to: targets
+        )
         framesSent += 1
         packetsSent += result.packetsSent
         packetErrors += result.packetErrors
@@ -289,11 +377,24 @@ final class MusicSyncController: ObservableObject {
         kickOnset = 0
         snareOnset = 0
         hatOnset = 0
+        onsetStrength = 0
+        lowOnset = 0
+        midOnset = 0
+        highOnset = 0
+        audioBeatDetected = false
+        kickTriggered = false
+        snareTriggered = false
+        hatTriggered = false
         isBeat = false
         estimatedBPM = nil
         beatConfidence = 0
         partySection = .listening
         motionAmount = 0
+        choreography = .silence
+        bulbOutputs = []
+        telemetryHistory = []
+        framesRendered = 0
+        telemetrySequence = 0
         partyEngine.reset()
     }
 

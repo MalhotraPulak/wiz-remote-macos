@@ -24,10 +24,38 @@ final class SoundPlayer: ObservableObject {
 }
 
 struct ContentView: View {
-    @StateObject private var viewModel = BulbService()
+    @ObservedObject var viewModel: BulbService
+    @ObservedObject var musicSync: MusicSyncController
     @StateObject private var soundPlayer = SoundPlayer()
+    @State private var selectedTab = AppTab.lights
 
     var body: some View {
+        TabView(selection: $selectedTab) {
+            lightsWorkspace
+                .tabItem {
+                    Label("Lights", systemImage: "lightbulb.led.wide.fill")
+                }
+                .tag(AppTab.lights)
+
+            musicWorkspace
+                .tabItem {
+                    Label("Music Sync", systemImage: "waveform")
+                }
+                .tag(AppTab.musicSync)
+        }
+        .frame(minWidth: 1120, minHeight: 720)
+        .task {
+            if viewModel.bulbs.isEmpty {
+                viewModel.connectBulbs()
+            }
+            musicSync.updateAvailableBulbs(viewModel.bulbs)
+        }
+        .onChange(of: viewModel.bulbs) { bulbs in
+            musicSync.updateAvailableBulbs(bulbs)
+        }
+    }
+
+    private var lightsWorkspace: some View {
         ZStack {
             LinearGradient(
                 colors: [Color.black, Color(red: 0.025, green: 0.10, blue: 0.28)],
@@ -55,9 +83,35 @@ struct ContentView: View {
             }
             .padding(26)
         }
-        .frame(minWidth: 680, minHeight: 520)
-        .task {
-            viewModel.connectBulbs()
+    }
+
+    private var musicWorkspace: some View {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Music Sync")
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                        Text("Capture system audio, tune the choreography, and inspect every rendered frame.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+
+                    MusicSyncPanel(
+                        controller: musicSync,
+                        bulbs: viewModel.bulbs,
+                        initiallyExpanded: true
+                    )
+                }
+            }
+            .frame(width: 390)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+
+            Divider()
+
+            MusicSyncDashboardView(controller: musicSync)
         }
     }
 
@@ -302,4 +356,9 @@ struct ContentView: View {
         }
         return values
     }
+}
+
+private enum AppTab: Hashable {
+    case lights
+    case musicSync
 }

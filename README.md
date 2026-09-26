@@ -13,7 +13,8 @@ now uses one native UDP broadcast socket instead.
 
 ## Features
 
-- Native macOS window and separate menu-bar controller
+- Native macOS window and separate menu-bar controller; both editions now expose
+  the same complete music-sync engine and live telemetry dashboard
 - Automatic discovery of multiple WiZ lights and sockets
 - Per-device power control with IP, MAC, model, firmware, signal, and state data
 - Works when the Mac uses 5 GHz and the lights use 2.4 GHz, provided both bands
@@ -22,6 +23,9 @@ now uses one native UDP broadcast socket instead.
 - Direct system-audio capture on macOS 14.2 and newer
 - Beat-aware party lighting with BPM estimation, adaptive loudness, transient
   detection, coordinated multi-bulb patterns, palettes, and intensity control
+- Separate real-time dashboard with rolling audio/onset history, beat and
+  choreography diagnostics, renderer controls, transport counters, and exact
+  post-envelope RGB/brightness output for every bulb
 - Restores each selected light's previous state when music sync stops
 - No cloud account, audio upload, recording, analytics, or tracking
 
@@ -43,7 +47,9 @@ The signed local build is created at:
 dist/WiZ Remote.app
 ```
 
-To build the separate menu-bar companion:
+The regular Dock app includes **Lights** and **Music Sync** tabs. The Music Sync
+tab keeps the controls and live dashboard visible together in one persistent
+window. To build the optional menu-bar companion:
 
 ```bash
 ./scripts/build-menubar-app.sh
@@ -72,6 +78,12 @@ On macOS 14.2 or newer, expand **Music Sync Lab** in the menu-bar app to test
 direct system-audio analysis. The app uses a private Core Audio process tap;
 audio is analyzed in memory and is never recorded, saved, or sent over the
 network.
+
+Use the chart button beside **Start Music Sync** to open the live dashboard.
+The dashboard continues rendering preview frames when UDP output is disabled,
+so audio analysis and choreography can be inspected without changing a light.
+Its bulb tiles show the final smoothed RGB and brightness values—not an earlier
+intermediate value—matching the frames handed to the local UDP sender.
 
 The party renderer detects low-, mid-, and high-frequency transients, learns the
 beat period, adapts to the track's loudness, and coordinates selected lights
