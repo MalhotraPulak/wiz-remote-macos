@@ -89,6 +89,9 @@ Three rendering styles are available:
   and keeps selected lights moving together with restrained beat accents.
 - **Party** retains fast bar-based colour changes, alternating lights, and strong
   beat/drop accents for dance music.
+- **Volume** deliberately ignores beat, tempo, and onset analysis. Both bulbs
+  hold the first color of the selected palette and track the live audio level
+  together between the configured minimum and maximum brightness.
 
 The creative controls are independent: **Color pace** changes palette dwell and
 fade duration without suppressing brightness pulses; **Motion** biases the bulbs
@@ -100,6 +103,15 @@ Genre presets provide editable starting points for **Rock**, **Soft Rock**,
 applies a coordinated style, palette, intensity, color pace, motion bias, and
 brightness range. Changing any of those values afterward marks the setup as
 **Custom**.
+
+The live analyzer also separates transients into **kick**, **snare**, and
+**hi-hat** onset lanes using adaptive spectral-flux baselines. Kick events drive
+the main brightness pulse, snares switch the two-light emphasis and add a color
+accent, and hi-hats produce a smaller opposing shimmer. The three lane meters in
+the panel show what the classifier is hearing before UDP output is enabled.
+All styles pass their final brightness through a style-specific attack/release
+envelope so 10 Hz WiZ updates appear as pulses and crossfades rather than rapid
+on/off flicker.
 
 1. Leave **Send UDP colours to selected lights** off and start capture.
 2. Approve **System Audio Recording** when macOS asks, then play audio and check

@@ -10,6 +10,10 @@ struct PartyLightEngineSmokeTest {
         checkMotionBiasControl()
         checkBrightnessLimits()
         checkGenrePresetDefinitions()
+        checkOnsetLaneChoreography()
+        checkReadableBeatPulse()
+        checkHatDoesNotDriveBeatClock()
+        checkVolumeMode()
         checkBreakdownDetection()
         print("Party light engine smoke test passed")
     }
@@ -256,6 +260,163 @@ struct PartyLightEngineSmokeTest {
         }
     }
 
+    private static func checkOnsetLaneChoreography() {
+        let start = Date(timeIntervalSinceReferenceDate: 19_800)
+
+        func render(kick: Float, snare: Float, hat: Float) -> [PartyLightFrame] {
+            let engine = PartyLightEngine()
+            engine.style = .party
+            engine.motionBias = 1
+            engine.observe(
+                feature(
+                    at: start,
+                    level: 0.72,
+                    lowOnset: kick,
+                    midOnset: snare,
+                    highOnset: hat,
+                    kickOnset: kick,
+                    snareOnset: snare,
+                    hatOnset: hat,
+                    isBeat: kick > 0.5
+                )
+            )
+            return engine.render(lightCount: 2, at: start).frames
+        }
+
+        let kickFrames = render(kick: 0.9, snare: 0, hat: 0)
+        let snareFrames = render(kick: 0, snare: 0.9, hat: 0)
+        let hatFrames = render(kick: 0, snare: 0, hat: 0.9)
+
+        guard kickFrames != snareFrames,
+              snareFrames != hatFrames,
+              kickFrames != hatFrames else {
+            fputs("Expected kick, snare, and hat lanes to produce distinct choreography\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func checkReadableBeatPulse() {
+        let engine = PartyLightEngine()
+        engine.style = .adaptive
+        engine.motionBias = 0.25
+        let start = Date(timeIntervalSinceReferenceDate: 19_900)
+
+        engine.observe(
+            feature(
+                at: start,
+                level: 0.68,
+                lowOnset: 0.9,
+                kickOnset: 0.9,
+                isBeat: true
+            )
+        )
+        let beatFrames = engine.render(lightCount: 2, at: start).frames
+
+        let releaseDate = start.addingTimeInterval(0.1)
+        engine.observe(
+            feature(
+                at: releaseDate,
+                level: 0.4,
+                lowOnset: 0,
+                kickOnset: 0,
+                isBeat: false
+            )
+        )
+        let releaseFrames = engine.render(lightCount: 2, at: releaseDate).frames
+        let beatPeak = beatFrames.map(\.brightness).max() ?? 0
+        let releasePeak = releaseFrames.map(\.brightness).max() ?? 0
+
+        guard beatPeak > releasePeak,
+              beatPeak - releasePeak <= 20 else {
+            fputs(
+                "Expected a smooth beat release without a flicker-sized drop, got beat=\(beatPeak), release=\(releasePeak)\n",
+                stderr
+            )
+            exit(1)
+        }
+    }
+
+    private static func checkHatDoesNotDriveBeatClock() {
+        let engine = PartyLightEngine()
+        engine.style = .adaptive
+        let start = Date(timeIntervalSinceReferenceDate: 19_925)
+
+        for onset in 0..<12 {
+            engine.observe(
+                feature(
+                    at: start.addingTimeInterval(Double(onset) * 0.25),
+                    level: 0.62,
+                    lowOnset: 0,
+                    highOnset: 0.95,
+                    hatOnset: 0.95,
+                    isBeat: false
+                )
+            )
+        }
+
+        let output = engine.render(
+            lightCount: 2,
+            at: start.addingTimeInterval(2.75)
+        )
+        guard output.bpm == nil, !output.triggeredBeat else {
+            fputs("Expected hi-hat activity to stay out of the beat clock\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func checkVolumeMode() {
+        let engine = PartyLightEngine()
+        engine.style = .volume
+        engine.intensity = 1
+        engine.minimumBrightness = 10
+        engine.maximumBrightness = 90
+        let start = Date(timeIntervalSinceReferenceDate: 19_950)
+
+        engine.observe(
+            feature(
+                at: start,
+                level: 0.2,
+                lowOnset: 1,
+                midOnset: 1,
+                highOnset: 1,
+                isBeat: true
+            )
+        )
+        let quiet = engine.render(lightCount: 2, at: start)
+
+        var loud = quiet
+        var previousBrightness = quiet.frames[0].brightness
+        var largestStep = 0
+        for step in 1...6 {
+            let loudDate = start.addingTimeInterval(Double(step) * 0.1)
+            engine.observe(
+                feature(
+                    at: loudDate,
+                    level: 0.85,
+                    lowOnset: 0,
+                    isBeat: false
+                )
+            )
+            loud = engine.render(lightCount: 2, at: loudDate)
+            largestStep = max(
+                largestStep,
+                abs(loud.frames[0].brightness - previousBrightness)
+            )
+            previousBrightness = loud.frames[0].brightness
+        }
+
+        guard quiet.frames[0].brightness == quiet.frames[1].brightness,
+              loud.frames[0].brightness == loud.frames[1].brightness,
+              loud.frames[0].brightness - quiet.frames[0].brightness >= 35,
+              largestStep <= 22,
+              quiet.frames[0].color == loud.frames[0].color,
+              !quiet.triggeredBeat,
+              loud.bpm == nil else {
+            fputs("Expected Volume mode to map only level to shared brightness\n", stderr)
+            exit(1)
+        }
+    }
+
     private static func checkBreakdownDetection() {
         let engine = PartyLightEngine()
         let start = Date(timeIntervalSinceReferenceDate: 20_000)
@@ -296,9 +457,16 @@ struct PartyLightEngineSmokeTest {
         level: Float,
         lowOnset: Float,
         midOnset: Float = 0,
+        highOnset: Float = 0,
+        kickOnset: Float? = nil,
+        snareOnset: Float? = nil,
+        hatOnset: Float? = nil,
         isBeat: Bool
     ) -> AudioFeatures {
-        AudioFeatures(
+        let kick = kickOnset ?? lowOnset
+        let snare = snareOnset ?? midOnset
+        let hat = hatOnset ?? highOnset
+        return AudioFeatures(
             level: level,
             bass: level,
             midrange: level * 0.65,
@@ -306,7 +474,13 @@ struct PartyLightEngineSmokeTest {
             onsetStrength: max(lowOnset, midOnset),
             lowOnset: lowOnset,
             midOnset: midOnset,
-            highOnset: 0,
+            highOnset: highOnset,
+            kickOnset: kick,
+            snareOnset: snare,
+            hatOnset: hat,
+            isKick: kick > 0.34,
+            isSnare: snare > 0.38,
+            isHat: hat > 0.42,
             isBeat: isBeat,
             capturedAt: date
         )

@@ -258,9 +258,9 @@ struct MusicSyncPanel: View {
     private var meters: some View {
         VStack(spacing: 6) {
             MeterRow(label: "LEVEL", value: controller.level, color: .white)
-            MeterRow(label: "BASS", value: controller.bass, color: .red)
-            MeterRow(label: "MIDS", value: controller.midrange, color: .green)
-            MeterRow(label: "HIGH", value: controller.treble, color: .blue)
+            MeterRow(label: "KICK", value: controller.kickOnset, color: .red)
+            MeterRow(label: "SNARE", value: controller.snareOnset, color: .orange)
+            MeterRow(label: "HAT", value: controller.hatOnset, color: .cyan)
         }
     }
 
@@ -302,6 +302,8 @@ struct MusicSyncPanel: View {
             return "Long colour holds, gentle fades, and shared brightness pulses."
         case .party:
             return "Fast bar changes, alternating bulbs, and strong beat accents."
+        case .volume:
+            return "One steady palette color; both bulbs follow the live audio level."
         }
     }
 }

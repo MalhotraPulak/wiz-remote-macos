@@ -9,6 +9,9 @@ final class MusicSyncController: ObservableObject {
     @Published private(set) var bass: Float = 0
     @Published private(set) var midrange: Float = 0
     @Published private(set) var treble: Float = 0
+    @Published private(set) var kickOnset: Float = 0
+    @Published private(set) var snareOnset: Float = 0
+    @Published private(set) var hatOnset: Float = 0
     @Published private(set) var isBeat = false
     @Published private(set) var statusMessage = "Ready for a system-audio test."
     @Published private(set) var selectedBulbIDs: Set<String> = []
@@ -217,6 +220,9 @@ final class MusicSyncController: ObservableObject {
         bass = features.bass
         midrange = features.midrange
         treble = features.treble
+        kickOnset = features.kickOnset
+        snareOnset = features.snareOnset
+        hatOnset = features.hatOnset
         isBeat = features.isBeat
         estimatedBPM = partyEngine.currentBPM
         beatConfidence = partyEngine.beatConfidence
@@ -280,6 +286,9 @@ final class MusicSyncController: ObservableObject {
         bass = 0
         midrange = 0
         treble = 0
+        kickOnset = 0
+        snareOnset = 0
+        hatOnset = 0
         isBeat = false
         estimatedBPM = nil
         beatConfidence = 0
