@@ -11,12 +11,6 @@ struct AudioFeatures: Sendable {
     let lowOnset: Float
     let midOnset: Float
     let highOnset: Float
-    let kickOnset: Float
-    let snareOnset: Float
-    let hatOnset: Float
-    let isKick: Bool
-    let isSnare: Bool
-    let isHat: Bool
     let isBeat: Bool
     let capturedAt: Date
 
@@ -29,12 +23,6 @@ struct AudioFeatures: Sendable {
         lowOnset: 0,
         midOnset: 0,
         highOnset: 0,
-        kickOnset: 0,
-        snareOnset: 0,
-        hatOnset: 0,
-        isKick: false,
-        isSnare: false,
-        isHat: false,
         isBeat: false,
         capturedAt: .distantPast
     )
@@ -319,9 +307,6 @@ final class AudioFeatureAnalyzer {
     private var averageMidFlux: Float = 0
     private var averageHighFlux: Float = 0
     private var lastBeatDate = Date.distantPast
-    private var lastKickDate = Date.distantPast
-    private var lastSnareDate = Date.distantPast
-    private var lastHatDate = Date.distantPast
     private var smoothedLevel: Float = 0
     private var smoothedBass: Float = 0
     private var smoothedMidrange: Float = 0
@@ -434,39 +419,8 @@ final class AudioFeatureAnalyzer {
         previousMagnitudes = magnitudes
 
         let now = Date()
-        let lanes = classifyOnsetLanes(
-            overall: onsetStrength,
-            low: lowOnset,
-            mid: midOnset,
-            high: highOnset,
-            lowFlux: lowFlux,
-            midFlux: midFlux,
-            highFlux: highFlux
-        )
-        let kickTriggered = level > 0.06
-            && lanes.kick > 0.34
-            && now.timeIntervalSince(lastKickDate) > 0.18
-        let snareTriggered = level > 0.06
-            && lanes.snare > 0.38
-            && now.timeIntervalSince(lastSnareDate) > 0.12
-        let hatTriggered = level > 0.045
-            && lanes.hat > 0.42
-            && now.timeIntervalSince(lastHatDate) > 0.07
-        if kickTriggered {
-            lastKickDate = now
-        }
-        if snareTriggered {
-            lastSnareDate = now
-        }
-        if hatTriggered {
-            lastHatDate = now
-        }
-
         let beat = level > 0.08
-            && (kickTriggered
-                || snareTriggered
-                || lanes.kick > 0.55
-                || lanes.snare > 0.68)
+            && max(lowOnset * 1.15, onsetStrength, midOnset * 0.82) > 0.34
             && now.timeIntervalSince(lastBeatDate) > 0.19
         if beat {
             lastBeatDate = now
@@ -487,12 +441,6 @@ final class AudioFeatureAnalyzer {
                 lowOnset: lowOnset,
                 midOnset: midOnset,
                 highOnset: highOnset,
-                kickOnset: lanes.kick,
-                snareOnset: lanes.snare,
-                hatOnset: lanes.hat,
-                isKick: kickTriggered,
-                isSnare: snareTriggered,
-                isHat: hatTriggered,
                 isBeat: beat,
                 capturedAt: now
             )
@@ -549,41 +497,6 @@ final class AudioFeatureAnalyzer {
         let score = min(1, max(0, (ratio - 1.12) / 1.9))
         average = average * 0.94 + flux * 0.06
         return score
-    }
-
-    /// Converts broad-band spectral flux into musically useful event lanes.
-    /// Dominance terms reduce cross-talk for tonal attacks, while the mixed
-    /// mid/high contribution lets broadband snare transients retain their snap.
-    private func classifyOnsetLanes(
-        overall: Float,
-        low: Float,
-        mid: Float,
-        high: Float,
-        lowFlux: Float,
-        midFlux: Float,
-        highFlux: Float
-    ) -> (kick: Float, snare: Float, hat: Float) {
-        let totalFlux = max(0.000_001, lowFlux + midFlux + highFlux)
-        let lowShare = lowFlux / totalFlux
-        let midShare = midFlux / totalFlux
-        let highShare = highFlux / totalFlux
-
-        // The adaptive onset scores say whether a band changed; raw-flux
-        // shares say where that change actually lives. Combining both avoids
-        // classifying window leakage from a strong kick as a snare or hi-hat.
-        let kick = low * sqrt(lowShare)
-            + overall * 0.05 * lowShare
-        let snare = mid * sqrt(midShare)
-            + high * 0.2 * sqrt(highShare)
-            + overall * 0.04 * (midShare + highShare)
-        let hat = high * sqrt(highShare)
-            + overall * 0.03 * highShare
-
-        return (
-            min(1, max(0, kick)),
-            min(1, max(0, snare)),
-            min(1, max(0, hat))
-        )
     }
 
     private func normalizedDecibels(_ decibels: Float, floor: Float) -> Float {
