@@ -46,7 +46,7 @@ struct MusicSyncPanel: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Music Sync Lab")
                         .font(.system(size: 13, weight: .semibold))
-                    Text(controller.isRunning ? syncSummary : "Beat-aware two-light party mode")
+                    Text(controller.isRunning ? syncSummary : "Adaptive, ambient, and party styles")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -123,6 +123,48 @@ struct MusicSyncPanel: View {
     private var partyControls: some View {
         VStack(spacing: 8) {
             HStack {
+                Text("Preset")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Picker(
+                    "Preset",
+                    selection: Binding(
+                        get: { controller.selectedPreset },
+                        set: { controller.applyPreset($0) }
+                    )
+                ) {
+                    ForEach(MusicSyncPreset.allCases) { preset in
+                        Text(preset.rawValue).tag(preset)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 150)
+            }
+
+            HStack(spacing: 9) {
+                Text("Style")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Picker("Style", selection: $controller.syncStyle) {
+                    ForEach(MusicSyncStyle.allCases) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Text(styleDescription)
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack {
                 Text("Palette")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -152,15 +194,73 @@ struct MusicSyncPanel: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 30, alignment: .trailing)
             }
+
+            ControlValueRow(
+                label: "Color pace",
+                value: $controller.colorPace,
+                range: 0...1,
+                valueText: "\(Int(controller.colorPace * 100))%"
+            )
+
+            ControlValueRow(
+                label: "Motion",
+                value: $controller.motionBias,
+                range: 0...1,
+                valueText: "\(Int(controller.motionBias * 100))%"
+            )
+
+            brightnessLimits
         }
+    }
+
+    private var brightnessLimits: some View {
+        HStack(spacing: 6) {
+            Text("Brightness")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .leading)
+
+            Text("\(Int(controller.minimumBrightness))")
+                .font(.system(size: 8, design: .monospaced))
+                .frame(width: 18, alignment: .trailing)
+
+            Slider(value: minimumBrightnessBinding, in: 10...95)
+                .controlSize(.small)
+                .help("Minimum brightness")
+
+            Text("–")
+                .foregroundStyle(.secondary)
+
+            Slider(value: maximumBrightnessBinding, in: 15...100)
+                .controlSize(.small)
+                .help("Maximum brightness")
+
+            Text("\(Int(controller.maximumBrightness))%")
+                .font(.system(size: 8, design: .monospaced))
+                .frame(width: 28, alignment: .trailing)
+        }
+    }
+
+    private var minimumBrightnessBinding: Binding<Double> {
+        Binding(
+            get: { controller.minimumBrightness },
+            set: { controller.minimumBrightness = min($0, controller.maximumBrightness - 5) }
+        )
+    }
+
+    private var maximumBrightnessBinding: Binding<Double> {
+        Binding(
+            get: { controller.maximumBrightness },
+            set: { controller.maximumBrightness = max($0, controller.minimumBrightness + 5) }
+        )
     }
 
     private var meters: some View {
         VStack(spacing: 6) {
             MeterRow(label: "LEVEL", value: controller.level, color: .white)
-            MeterRow(label: "BASS", value: controller.bass, color: .red)
-            MeterRow(label: "MIDS", value: controller.midrange, color: .green)
-            MeterRow(label: "HIGH", value: controller.treble, color: .blue)
+            MeterRow(label: "KICK", value: controller.kickOnset, color: .red)
+            MeterRow(label: "SNARE", value: controller.snareOnset, color: .orange)
+            MeterRow(label: "HAT", value: controller.hatOnset, color: .cyan)
         }
     }
 
@@ -187,10 +287,48 @@ struct MusicSyncPanel: View {
     }
 
     private var syncSummary: String {
+        let motion = "\(Int(controller.motionAmount * 100))% motion"
         if let bpm = controller.estimatedBPM {
-            return "\(controller.partySection.rawValue) • \(Int(bpm.rounded())) BPM • \(Int(controller.beatConfidence * 100))% lock"
+            return "\(controller.syncStyle.rawValue) • \(Int(bpm.rounded())) BPM • \(motion)"
         }
-        return "\(controller.partySection.rawValue) • finding the beat"
+        return "\(controller.syncStyle.rawValue) • \(controller.partySection.rawValue) • \(motion)"
+    }
+
+    private var styleDescription: String {
+        switch controller.syncStyle {
+        case .adaptive:
+            return "Blends slow ambience and rhythmic movement to match the track."
+        case .ambient:
+            return "Long colour holds, gentle fades, and shared brightness pulses."
+        case .party:
+            return "Fast bar changes, alternating bulbs, and strong beat accents."
+        case .volume:
+            return "One steady palette color; both bulbs follow the live audio level."
+        }
+    }
+}
+
+private struct ControlValueRow: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let valueText: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .leading)
+
+            Slider(value: $value, in: range)
+                .controlSize(.small)
+
+            Text(valueText)
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, alignment: .trailing)
+        }
     }
 }
 

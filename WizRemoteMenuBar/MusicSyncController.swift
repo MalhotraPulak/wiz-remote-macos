@@ -9,6 +9,9 @@ final class MusicSyncController: ObservableObject {
     @Published private(set) var bass: Float = 0
     @Published private(set) var midrange: Float = 0
     @Published private(set) var treble: Float = 0
+    @Published private(set) var kickOnset: Float = 0
+    @Published private(set) var snareOnset: Float = 0
+    @Published private(set) var hatOnset: Float = 0
     @Published private(set) var isBeat = false
     @Published private(set) var statusMessage = "Ready for a system-audio test."
     @Published private(set) var selectedBulbIDs: Set<String> = []
@@ -19,10 +22,31 @@ final class MusicSyncController: ObservableObject {
     @Published private(set) var estimatedBPM: Double?
     @Published private(set) var beatConfidence: Float = 0
     @Published private(set) var partySection = PartySection.listening
+    @Published private(set) var motionAmount: Float = 0
+    @Published private(set) var selectedPreset = MusicSyncPreset.custom
     @Published var updateRate = 10
     @Published var sendsToLights = false
-    @Published var partyPalette = PartyPalette.neon
-    @Published var partyIntensity = 0.85
+    @Published var syncStyle = MusicSyncStyle.adaptive {
+        didSet { markPresetCustomIfNeeded() }
+    }
+    @Published var partyPalette = PartyPalette.neon {
+        didSet { markPresetCustomIfNeeded() }
+    }
+    @Published var partyIntensity = 0.85 {
+        didSet { markPresetCustomIfNeeded() }
+    }
+    @Published var colorPace = 0.5 {
+        didSet { markPresetCustomIfNeeded() }
+    }
+    @Published var motionBias = 0.5 {
+        didSet { markPresetCustomIfNeeded() }
+    }
+    @Published var minimumBrightness = 10.0 {
+        didSet { markPresetCustomIfNeeded() }
+    }
+    @Published var maximumBrightness = 100.0 {
+        didSet { markPresetCustomIfNeeded() }
+    }
 
     private let audioCapture = SystemAudioCapture()
     private let sender = WizRealtimeSender()
@@ -32,6 +56,7 @@ final class MusicSyncController: ObservableObject {
     private var availableBulbs: [WizBulb] = []
     private var savedBulbStates: [WizBulb] = []
     private var initializedSelection = false
+    private var isApplyingPreset = false
     private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -90,6 +115,24 @@ final class MusicSyncController: ObservableObject {
         isRunning ? stop() : start()
     }
 
+    func applyPreset(_ preset: MusicSyncPreset) {
+        guard let settings = preset.settings else {
+            selectedPreset = .custom
+            return
+        }
+
+        isApplyingPreset = true
+        selectedPreset = preset
+        syncStyle = settings.style
+        partyPalette = settings.palette
+        partyIntensity = settings.intensity
+        colorPace = settings.colorPace
+        motionBias = settings.motion
+        minimumBrightness = settings.minimumBrightness
+        maximumBrightness = settings.maximumBrightness
+        isApplyingPreset = false
+    }
+
     func start() {
         guard !isRunning else { return }
 
@@ -109,6 +152,8 @@ final class MusicSyncController: ObservableObject {
         resetMetrics()
         partyEngine.palette = partyPalette
         partyEngine.intensity = Float(partyIntensity)
+        partyEngine.style = syncStyle
+        applyCreativeControls()
 
         do {
             try audioCapture.start { [weak self] features in
@@ -147,6 +192,7 @@ final class MusicSyncController: ObservableObject {
         estimatedBPM = nil
         beatConfidence = 0
         partySection = .listening
+        motionAmount = 0
         statusMessage = message ?? (controlledLights
             ? "Stopped and restored the selected lights."
             : "System-audio capture stopped.")
@@ -167,15 +213,21 @@ final class MusicSyncController: ObservableObject {
 
     private func receive(_ features: AudioFeatures) {
         latestFeatures = features
+        partyEngine.style = syncStyle
+        applyCreativeControls()
         partyEngine.observe(features)
         level = features.level
         bass = features.bass
         midrange = features.midrange
         treble = features.treble
+        kickOnset = features.kickOnset
+        snareOnset = features.snareOnset
+        hatOnset = features.hatOnset
         isBeat = features.isBeat
         estimatedBPM = partyEngine.currentBPM
         beatConfidence = partyEngine.beatConfidence
         partySection = partyEngine.currentSection
+        motionAmount = partyEngine.motionAmount
         if isRunning, !sendsToLights {
             statusMessage = "Audio is live. Enable light output after checking the meters."
         }
@@ -193,6 +245,8 @@ final class MusicSyncController: ObservableObject {
 
         partyEngine.palette = partyPalette
         partyEngine.intensity = Float(partyIntensity)
+        partyEngine.style = syncStyle
+        applyCreativeControls()
         let partyOutput = partyEngine.render(
             lightCount: targets.count,
             at: latestFeatures.capturedAt
@@ -214,6 +268,7 @@ final class MusicSyncController: ObservableObject {
         estimatedBPM = partyOutput.bpm
         beatConfidence = partyOutput.beatConfidence
         partySection = partyOutput.section
+        motionAmount = partyOutput.motionAmount
         isBeat = partyOutput.triggeredBeat
         framesSent += 1
         packetsSent += result.packetsSent
@@ -231,10 +286,26 @@ final class MusicSyncController: ObservableObject {
         bass = 0
         midrange = 0
         treble = 0
+        kickOnset = 0
+        snareOnset = 0
+        hatOnset = 0
         isBeat = false
         estimatedBPM = nil
         beatConfidence = 0
         partySection = .listening
+        motionAmount = 0
         partyEngine.reset()
+    }
+
+    private func applyCreativeControls() {
+        partyEngine.colorPace = Float(colorPace)
+        partyEngine.motionBias = Float(motionBias)
+        partyEngine.minimumBrightness = Float(minimumBrightness)
+        partyEngine.maximumBrightness = Float(maximumBrightness)
+    }
+
+    private func markPresetCustomIfNeeded() {
+        guard !isApplyingPreset, selectedPreset != .custom else { return }
+        selectedPreset = .custom
     }
 }
