@@ -52,6 +52,7 @@ enum MusicSyncStyle: String, CaseIterable, Identifiable, Sendable {
     case adaptive = "Adaptive"
     case ambient = "Ambient"
     case party = "Party"
+    case club = "Club"
     case volume = "Volume"
 
     var id: String { rawValue }
@@ -69,6 +70,7 @@ struct MusicSyncPresetSettings: Sendable {
 
 enum MusicSyncPreset: String, CaseIterable, Identifiable, Sendable {
     case custom = "Custom"
+    case birthday = "Birthday"
     case rock = "Rock"
     case softRock = "Soft Rock"
     case hipHop = "Hip-Hop"
@@ -82,6 +84,12 @@ enum MusicSyncPreset: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .custom:
             return nil
+        case .birthday:
+            return MusicSyncPresetSettings(
+                style: .club, palette: .neon, intensity: 0.94,
+                colorPace: 0.42, motion: 0.8,
+                minimumBrightness: 18, maximumBrightness: 95
+            )
         case .rock:
             return MusicSyncPresetSettings(
                 style: .adaptive,
@@ -208,10 +216,31 @@ struct PartyRenderOutput: Sendable {
 /// Turns audio analysis into a small lighting show rather than directly mapping
 /// frequency bands to RGB. It tracks quarter-note timing, keeps colors stable for
 /// a bar, and uses contrast between lights to make beats visually legible.
+struct ClubLayout {
+    static let names = ["High left", "Right lamp", "Front right"]
+    let addresses: [String]
+
+    func order(for selected: [String]) -> [Int]? {
+        guard addresses.count == 3, selected.count == 3, Set(addresses).count == 3,
+              !addresses.contains(""), Set(addresses) == Set(selected) else { return nil }
+        return addresses.compactMap { selected.firstIndex(of: $0) }
+    }
+}
+
 final class PartyLightEngine {
+    var clubOrder: [Int]?
+    private var clubKick = false
     var palette: PartyPalette = .neon
+    var sameColor = false
     var intensity: Float = 0.85
-    var style: MusicSyncStyle = .adaptive
+    var style: MusicSyncStyle = .adaptive {
+        didSet {
+            if oldValue != style && (oldValue == .club || style == .club) { reset() }
+        }
+    }
+    var hasClubHit: Bool { style == .club && pendingBeat }
+    private var clubStep = 0
+    private var clubImpact: Float = 0
     var colorPace: Float = 0.5
     var motionBias: Float = 0.5
     var minimumBrightness: Float = 10
@@ -266,6 +295,8 @@ final class PartyLightEngine {
     var currentSection: PartySection { section }
 
     func reset() {
+        clubStep = 0
+        clubImpact = 0
         levelFloor = 0
         levelCeiling = 0
         adaptiveLevel = 0
@@ -320,7 +351,29 @@ final class PartyLightEngine {
             features.kickOnset * 1.18,
             features.snareOnset * 0.78
         )
-        if features.isBeat
+        if style == .club {
+            let kick = features.isKick || features.kickOnset >= 0.5
+            let backbeat = features.isSnare && features.snareOnset >= 0.58
+            let gap = timestamp - (acceptedBeatTime ?? timestamp)
+            let spacing = beatConfidence > 0.55 ? (beatPeriod ?? 0.4) * 0.68 : 0.24
+            if latestLevel > 0.025, kick || backbeat,
+               acceptedBeatTime == nil || gap >= spacing {
+                let restart = acceptedBeatTime == nil || gap > 1.35 || section == .breakdown
+                if restart {
+                    acceptedBeatTime = nil
+                    beatIntervals.removeAll()
+                    beatPeriod = nil
+                    beatConfidence = 0
+                }
+                registerBeatCandidate(at: timestamp, strength: 1)
+                clubStep = restart ? 0 : clubStep + 1
+                clubImpact = kick ? 0.72 + 0.28 * features.kickOnset : 0.68
+                clubKick = kick
+                if restart && beatOrdinal > 1 && kick {
+                    dropUntil = timestamp + 1.5
+                }
+            }
+        } else if features.isBeat
             || features.isKick
             || (features.isSnare && features.snareOnset > 0.55)
             || beatEvidence > 0.58 {
@@ -355,6 +408,9 @@ final class PartyLightEngine {
         }
 
         let timestamp = date.timeIntervalSinceReferenceDate
+        if style == .club {
+            return renderClub(count: lightCount, at: timestamp)
+        }
         let timing = effectiveBeatTiming(at: timestamp)
         let triggeredBeat = pendingBeat
             || (acceptedBeatTime != nil && timing.ordinal != lastRenderedOrdinal)
@@ -391,6 +447,8 @@ final class PartyLightEngine {
             rhythmicScale = 0.68 + 0.32 * motionAmount
             alternation = 0.12 + 0.88 * motionAmount
             colorSeparation = 1
+        case .club:
+            preconditionFailure("Club uses its own renderer")
         case .volume:
             // Volume mode returns before rhythmic rendering.
             rhythmicScale = 0
@@ -414,7 +472,7 @@ final class PartyLightEngine {
 
             let partyAccent = style == .party && pendingSnare > 0.52 ? 1 : 0
             let dropAccent = style == .party && section == .drop && downbeat ? 2 : 0
-            let offset = lightIndex + partyAccent + dropAccent
+            let offset = (sameColor ? 0 : lightIndex) + partyAccent + dropAccent
             let previousColor = colors[(previousColorIndex + offset) % colors.count]
             let nextColor = colors[(currentColorIndex + offset) % colors.count]
             let individualColor = interpolate(
@@ -508,6 +566,59 @@ final class PartyLightEngine {
                 colorTransition: transitionProgress
             )
         )
+    }
+
+    private func renderClub(count: Int, at time: TimeInterval) -> PartyRenderOutput {
+        let age = max(0, time - (acceptedBeatTime ?? time))
+        let hit = pendingBeat && age < 0.23
+        pendingBeat = false
+        let bar = clubStep / 4
+        updateColorState(at: time, bar: bar, triggeredBeat: hit, colorCount: palette.colors.count)
+        let fade = colorTransitionProgress(at: time)
+        let step = clubStep % 4
+        let together = step == 0 || count == 1
+        var lead = (clubStep - bar) % count
+        var spatial = false
+        if let order = clubOrder, count == 3, order.count == 3 {
+            spatial = true
+            // Two four-hit sweeps, then two groups of bass/snare responses.
+            if bar % 4 < 2 {
+                let position = max(0, step - 1)
+                lead = order[bar.isMultiple(of: 2) ? position : 2 - position]
+            } else {
+                lead = order[clubKick ? 2 : 0]
+            }
+        }
+        let decay = min(0.18, max(0.095, (beatPeriod ?? 0.5) * 0.29))
+        let pulse: Float = acceptedBeatTime == nil ? 0 :
+            clubImpact * (hit ? 1 : Float(exp(-max(0, age - 0.065) / decay)))
+        let low = min(100, max(10, min(minimumBrightness, maximumBrightness)))
+        let high = min(100, max(10, max(minimumBrightness, maximumBrightness)))
+        let base = 0.16 * adaptiveLevel + (section == .build ? 0.08 : 0)
+        let colors = palette.colors
+        let frames = (0..<count).map { index -> PartyLightFrame in
+            let motion = min(1, max(0, motionBias))
+            var focus: Float = together || index == lead ? 1 : 1 - 0.85 * motion
+            if spatial && !together && bar % 4 >= 2 && index == clubOrder?[1] {
+                // The nearby lamp echoes the main hit after a short delay.
+                let echo = max(0, 1 - abs(Float(age) - 0.14) / 0.1)
+                focus += motion * echo * 0.82
+            }
+            let accent: Float = section == .drop ? 1.18 : (together ? 1 : 0.87)
+            let value = base + (1 - base) * pulse * focus * accent * intensity
+            let position = spatial ? (clubOrder?.firstIndex(of: index) ?? index) : index
+            let offset = sameColor || (spatial && section == .drop && together) ? 0 : position
+            let color = interpolate(colors[(previousColorIndex + offset) % colors.count],
+                                    colors[(currentColorIndex + offset) % colors.count], progress: fade)
+            return PartyLightFrame(color: color, brightness: Int(mix(low, high, amount: value).rounded()))
+        }
+        let output = smoothBrightness(frames, at: time).map {
+            PartyLightFrame(color: $0.color, brightness: min(Int(high), max(Int(low), $0.brightness)))
+        }
+        return PartyRenderOutput(frames: output, bpm: currentBPM, beatConfidence: beatConfidence,
+            section: section, motionAmount: motionAmount, triggeredBeat: hit,
+            diagnostics: diagnostics(beatOrdinal: clubStep, barIndex: bar, beatPulse: pulse,
+                                     activeLightIndex: together ? -1 : lead, colorTransition: fade))
     }
 
     private func updateAdaptiveEnergy(_ level: Float) {
@@ -634,6 +745,9 @@ final class PartyLightEngine {
         case .party:
             attack = 0.075
             release = 0.34
+        case .club:
+            attack = 0.018
+            release = 0.15
         }
 
         return frames.enumerated().map { index, frame in
@@ -720,6 +834,9 @@ final class PartyLightEngine {
             target = 0.06
         case .party:
             target = 1
+        case .club:
+            motionAmount = min(1, max(0, motionBias))
+            return
         case .volume:
             target = 0
         case .adaptive:
@@ -786,7 +903,7 @@ final class PartyLightEngine {
         let dwellScale = Double(colorDwellScale())
         let shouldAdvance: Bool
         switch style {
-        case .party:
+        case .party, .club:
             shouldAdvance = triggeredBeat && partyCycle != lastPartyBar
         case .ambient:
             shouldAdvance = dwell >= 12 * dwellScale
@@ -820,6 +937,8 @@ final class PartyLightEngine {
             duration = Double(mix(2.8, 0.65, amount: motionAmount))
         case .party:
             duration = 0.12
+        case .club:
+            duration = 0.38
         case .volume:
             duration = 0
         }

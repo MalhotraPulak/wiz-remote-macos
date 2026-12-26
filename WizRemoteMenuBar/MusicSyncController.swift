@@ -59,6 +59,7 @@ final class MusicSyncController: ObservableObject {
     @Published private(set) var selectedPreset = MusicSyncPreset.custom
     @Published var updateRate = 10
     @Published var sendsToLights = false
+    @Published var sameColor = false
     @Published var syncStyle = MusicSyncStyle.adaptive {
         didSet { markPresetCustomIfNeeded() }
     }
@@ -84,6 +85,15 @@ final class MusicSyncController: ObservableObject {
     private let audioCapture = SystemAudioCapture()
     private let sender = WizRealtimeSender()
     private let partyEngine = PartyLightEngine()
+    private let layout = ClubLayout(addresses: UserDefaults.standard.stringArray(forKey: "ClubRoomOrder") ?? [])
+
+    func lightName(_ bulb: WizBulb, index: Int) -> String {
+        if let mac = bulb.formattedMAC, let position = layout.addresses.firstIndex(of: mac),
+           ClubLayout.names.indices.contains(position) {
+            return ClubLayout.names[position]
+        }
+        return bulb.moduleName ?? "WiZ light \(index + 1)"
+    }
     private var sendTimer: Timer?
     private var latestFeatures = AudioFeatures.silence
     private var availableBulbs: [WizBulb] = []
@@ -167,6 +177,8 @@ final class MusicSyncController: ObservableObject {
         isApplyingPreset = false
     }
 
+    var onTakeLights: (() -> Void)?
+
     func start() {
         guard !isRunning else { return }
 
@@ -201,6 +213,7 @@ final class MusicSyncController: ObservableObject {
             return
         }
 
+        if sendsToLights { onTakeLights?() }
         isRunning = true
         startSendTimer()
         if sendsToLights {
@@ -255,6 +268,12 @@ final class MusicSyncController: ObservableObject {
         partyEngine.style = syncStyle
         applyCreativeControls()
         partyEngine.observe(features)
+        // Send the attack on the analyzer callback and move the next decay
+        // tick out by one frame so it cannot overwrite the hit immediately.
+        if isRunning, partyEngine.hasClubHit {
+            sendLatestFrame()
+            sendTimer?.fireDate = Date().addingTimeInterval(1 / Double(updateRate))
+        }
         level = features.level
         bass = features.bass
         midrange = features.midrange
@@ -309,6 +328,7 @@ final class MusicSyncController: ObservableObject {
             ? savedBulbStates
             : availableBulbs.filter { selectedBulbIDs.contains($0.id) }
         let renderCount = max(2, targets.count)
+        partyEngine.clubOrder = layout.order(for: targets.map { $0.formattedMAC ?? "" })
 
         partyEngine.palette = partyPalette
         partyEngine.intensity = Float(partyIntensity)
@@ -330,7 +350,7 @@ final class MusicSyncController: ObservableObject {
                 )
                 return MusicSyncBulbOutput(
                     id: bulb.id,
-                    name: bulb.moduleName ?? "WiZ light \(index + 1)",
+                    name: lightName(bulb, index: index),
                     ipAddress: bulb.ipAddress,
                     frame: frame,
                     isPreview: !sendsToLights
@@ -399,6 +419,7 @@ final class MusicSyncController: ObservableObject {
     }
 
     private func applyCreativeControls() {
+        partyEngine.sameColor = sameColor
         partyEngine.colorPace = Float(colorPace)
         partyEngine.motionBias = Float(motionBias)
         partyEngine.minimumBrightness = Float(minimumBrightness)

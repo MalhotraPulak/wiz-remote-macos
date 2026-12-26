@@ -6,10 +6,11 @@ struct WizRemoteApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var viewModel = BulbService()
     @StateObject private var musicSync = MusicSyncController()
+    @StateObject private var movieSync = MovieSyncController()
 
     var body: some Scene {
         WindowGroup {
-            ContentView(viewModel: viewModel, musicSync: musicSync)
+            ContentView(viewModel: viewModel, musicSync: musicSync, movieSync: movieSync)
         }
 
         Window("Music Sync Dashboard", id: "music-sync-dashboard") {

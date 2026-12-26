@@ -468,7 +468,8 @@ enum WizUDPClient {
         }
 
         guard sentByteCount == payload.count else {
-            throw WizNetworkError.socketFailure("send request")
+            let detail = String(cString: strerror(errno))
+            throw WizNetworkError.socketFailure("send request (\(detail))")
         }
     }
 
@@ -588,7 +589,17 @@ final class BulbService: ObservableObject {
 
             do {
                 let discoveredBulbs = try await Task.detached(priority: .userInitiated) {
-                    try WizUDPClient.discover()
+                    // A rebuilt app's first UDP request may fail while macOS
+                    // resolves its existing Local Network grant. Retry briefly
+                    // so a transient startup failure doesn't require a rescan.
+                    for attempt in 0..<3 {
+                        do {
+                            return try WizUDPClient.discover()
+                        } catch WizNetworkError.socketFailure where attempt < 2 {
+                            try await Task.sleep(for: .seconds(attempt + 1))
+                        }
+                    }
+                    throw WizNetworkError.timedOut
                 }.value
 
                 bulbs = discoveredBulbs

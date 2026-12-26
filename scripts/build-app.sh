@@ -17,7 +17,7 @@ mkdir -p "$BUILD_DIR" "$MODULE_CACHE_DIR"
 
 export CLANG_MODULE_CACHE_PATH="$MODULE_CACHE_DIR"
 SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
-ARCHITECTURE="$(uname -m)"
+ARCHITECTURE="${WIZ_ARCH:-$(uname -m)}"
 SWIFT_EXTRA_OPTIONS=()
 
 # Command Line Tools can occasionally retain both the old module.modulemap and
@@ -39,6 +39,9 @@ swiftc \
     -framework Accelerate \
     -framework AVFoundation \
     -framework CoreAudio \
+    -framework CoreMedia \
+    -framework CoreVideo \
+    -framework ScreenCaptureKit \
     -framework SwiftUI \
     "${SWIFT_EXTRA_OPTIONS[@]}" \
     "$PROJECT_DIR/WizRemote/BulbService.swift" \
@@ -48,6 +51,7 @@ swiftc \
     "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncController.swift" \
     "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncPanel.swift" \
     "$PROJECT_DIR/WizRemoteMenuBar/MusicSyncDashboardView.swift" \
+    "$PROJECT_DIR/WizRemoteMenuBar/MovieSyncController.swift" \
     "$PROJECT_DIR/WizRemote/ContentView.swift" \
     "$PROJECT_DIR/WizRemote/WizRemoteApp.swift" \
     -o "$BUILD_DIR/WizRemote"

@@ -40,7 +40,8 @@ let package = Package(
                 "WizRemoteMenuBar/PartyLightEngine.swift",
                 "WizRemoteMenuBar/MusicSyncController.swift",
                 "WizRemoteMenuBar/MusicSyncPanel.swift",
-                "WizRemoteMenuBar/MusicSyncDashboardView.swift"
+                "WizRemoteMenuBar/MusicSyncDashboardView.swift",
+                "WizRemoteMenuBar/MovieSyncController.swift"
             ],
             resources: [
                 .process("WizRemote/on.wav"),

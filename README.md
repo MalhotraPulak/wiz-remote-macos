@@ -26,10 +26,29 @@ now uses one native UDP broadcast socket instead.
 - Separate real-time dashboard with rolling audio/onset history, beat and
   choreography diagnostics, renderer controls, transport counters, and exact
   post-envelope RGB/brightness output for every bulb
+- Dock app Movie Sync tab that captures a selected VLC window, samples a full
+  frame grid while discarding near-black pixels, and sends restrained local UDP
+  updates to selected WiZ color bulbs; the live preview overlays every analyzed
+  cell on the captured frame
 - Restores each selected light's previous state when music sync stops
 - No cloud account, audio upload, recording, analytics, or tracking
 
-## Requirements
+## Download for Mac
+
+Download **WiZ-Remote-1.9.4-macOS.zip** from the
+[1.9.4 release](https://github.com/MalhotraPulak/wiz-remote-macos/releases/tag/v1.9.4),
+unzip it and drag **WiZ Remote** into Applications. The download supports
+Apple silicon and Intel Macs running macOS 13 or later. It is ad-hoc signed
+and not notarized, so macOS may block the first launch. You can also build
+from source below.
+
+Allow Local Network access and connect to the same Wi-Fi network as your
+bulbs. For music, use macOS 14.2 or later, select **Music Sync → Birthday**
+in the preset menu, enable UDP output and start sync. The three-position
+choreography uses a local room mapping. Without one, Club alternates selected
+bulbs in discovery order.
+
+## Requirements for building from source
 
 - macOS 13 or newer
 - Apple Command Line Tools or Xcode with Swift 6
@@ -47,9 +66,21 @@ The signed local build is created at:
 dist/WiZ Remote.app
 ```
 
-The regular Dock app includes **Lights** and **Music Sync** tabs. The Music Sync
-tab keeps the controls and live dashboard visible together in one persistent
-window. To build the optional menu-bar companion:
+The regular Dock app includes **Lights**, **Music Sync**, and **Movie Sync** tabs.
+Movie Sync captures a selected on-screen window through ScreenCaptureKit; open a
+movie in VLC and click **Start Movie Sync**. Output defaults to on. Uncheck
+**Send colors to selected lights** for a preview at any time.
+On macOS 14 and newer, select VLC in the native macOS sharing picker and click
+**Share**. This authorizes only that window for the capture session and avoids
+the persistent Screen Recording permission breaking after local rebuilds.
+It does not enumerate windows or require a Settings permission toggle on 14+.
+It samples
+a 10 × 6 grid across the frame, skips near-black pixels inside each cell to
+ignore letterbox bars and black lines, fades color changes, limits output to 3
+updates per second, and caps brightness at 40%. The preview shows the captured
+frame with each sampled cell overlaid. On macOS 13, the legacy window list still
+requires Screen Recording permission. The Music Sync tab keeps its controls and live dashboard visible
+together in one persistent window. To build the optional menu-bar companion:
 
 ```bash
 ./scripts/build-menubar-app.sh
@@ -69,8 +100,9 @@ ditto "dist/WiZ Remote Menu Bar.app" "/Applications/WiZ Remote Menu Bar.app"
 ```
 
 The scripts use ad-hoc signing. On first launch, macOS may ask for **Local
-Network** access. Music sync additionally requires **Screen & System Audio
-Recording** access.
+Network** access. Music Sync requires **Screen & System Audio Recording** access.
+Movie Sync uses session access from the macOS window-sharing picker on macOS 14+
+and requires **Screen Recording** access only for its macOS 13 fallback.
 
 ## Beat-aware music sync
 
@@ -92,7 +124,17 @@ palette, regular beats alternate between lights, and downbeats illuminate the
 group together. The menu reports its estimated BPM, beat-lock confidence, and
 current section mode.
 
-Three rendering styles are available:
+Turn on **Same color on all bulbs** under Palette to synchronize RGB across
+selected color bulbs while retaining each bulb’s brightness rhythm. You can
+switch it during playback with any preset.
+
+Five rendering styles are available:
+
+- **Club** sends an immediate pulse on detected kicks and strong snares.
+  Both lights accent the first hit in each group of four, then trade the lead.
+  A kick after a long pause restarts the pattern. The **Birthday** preset
+  pairs this style with Neon, an 18–95% range and a color change every eight
+  accepted hits. The update rate sets the fade cadence between hits.
 
 - **Adaptive** continuously blends gentle shared lighting and rhythmic movement
   using beat confidence, transient density, percussive activity, and section

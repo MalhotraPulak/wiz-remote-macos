@@ -97,7 +97,7 @@ struct MusicSyncPanel: View {
                         )
                     ) {
                         HStack(spacing: 5) {
-                            Text(bulb.moduleName ?? "WiZ light \(index + 1)")
+                            Text(controller.lightName(bulb, index: index))
                                 .lineLimit(1)
                             Text(bulb.supportsColor ? "RGB" : "DIM")
                                 .font(.system(size: 8, weight: .bold))
@@ -192,6 +192,11 @@ struct MusicSyncPanel: View {
                 .pickerStyle(.menu)
                 .frame(width: 105)
             }
+
+            Toggle("Same color on all bulbs", isOn: $controller.sameColor)
+                .font(.system(size: 11, weight: .medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help("Share one color while keeping each bulb’s brightness rhythm.")
 
             HStack(spacing: 8) {
                 Text("Intensity")
@@ -324,6 +329,8 @@ struct MusicSyncPanel: View {
             return "Long colour holds, gentle fades, and shared brightness pulses."
         case .party:
             return "Fast bar changes, alternating bulbs, and strong beat accents."
+        case .club:
+            return "Mapped bulbs sweep both ways, then respond to kicks and snares. Every fourth hit brings all lights together."
         case .volume:
             return "One steady palette color; both bulbs follow the live audio level."
         }

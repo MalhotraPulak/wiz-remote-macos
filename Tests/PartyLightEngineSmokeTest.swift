@@ -4,6 +4,9 @@ import Foundation
 struct PartyLightEngineSmokeTest {
     static func main() {
         checkTempoLockAndTwoLightContrast()
+        checkClub()
+        checkSpatialClub()
+        checkSharedColor()
         checkAmbientColorHoldAndSharedMotion()
         checkAdaptiveMotionResponse()
         checkColorPaceControl()
@@ -16,6 +19,84 @@ struct PartyLightEngineSmokeTest {
         checkVolumeMode()
         checkBreakdownDetection()
         print("Party light engine smoke test passed")
+    }
+
+    private static func checkSharedColor() {
+        for style in MusicSyncStyle.allCases {
+            let original = PartyLightEngine()
+            let shared = PartyLightEngine()
+            original.style = style
+            shared.style = style
+            for tick in 0..<65 {
+                let date = Date(timeIntervalSinceReferenceDate: 5000 + Double(tick) / 10)
+                let hit = tick.isMultiple(of: 5)
+                let input = feature(at: date, level: hit ? 0.8 : 0.25,
+                                    lowOnset: hit ? 1 : 0, midOnset: tick == 15 ? 1 : 0, isBeat: hit)
+                shared.sameColor = (3..<60).contains(tick)
+                original.observe(input)
+                shared.observe(input)
+                let expected = original.render(lightCount: 3, at: date).frames
+                let actual = shared.render(lightCount: 3, at: date).frames
+                precondition(actual.map(\.brightness) == expected.map(\.brightness))
+                if shared.sameColor {
+                    precondition(actual.allSatisfy { $0.color == expected[0].color })
+                } else {
+                    precondition(actual == expected)
+                }
+            }
+        }
+    }
+
+    private static func checkSpatialClub() {
+        let layout = ClubLayout(addresses: ["high", "lamp", "front"])
+        precondition(layout.order(for: ["front", "lamp", "other"]) == nil)
+        for selected in [["front", "lamp", "high"], ["lamp", "high", "front"]] {
+            let engine = PartyLightEngine()
+            engine.style = .club
+            engine.clubOrder = layout.order(for: selected)
+            engine.motionBias = 0.8
+            let pattern = ["all", "high", "lamp", "front", "all", "front", "lamp", "high", "all", "front", "high"]
+            for tick in 0...50 {
+                let date = Date(timeIntervalSinceReferenceDate: 3000 + Double(tick) / 10)
+                let hit = tick.isMultiple(of: 5)
+                engine.observe(feature(at: date, level: hit ? 0.85 : 0.32,
+                    lowOnset: hit && tick != 50 ? 1 : 0, midOnset: tick == 50 ? 1 : 0, isBeat: hit))
+                let result = engine.render(lightCount: 3, at: date)
+                if hit {
+                    let lead = result.diagnostics.activeLightIndex
+                    precondition((lead < 0 ? "all" : selected[lead]) == pattern[tick / 5])
+                    if lead >= 0 {
+                        precondition(result.frames[lead].brightness == result.frames.map(\.brightness).max())
+                    }
+                }
+            }
+        }
+    }
+
+    private static func checkClub() {
+        let engine = PartyLightEngine()
+        engine.style = .club
+        engine.minimumBrightness = 18
+        engine.maximumBrightness = 95
+        engine.motionBias = 0.8
+        let start = Date(timeIntervalSinceReferenceDate: 1000)
+        var initial: [PartyRGB] = []
+        for tick in 0...70 {
+            let date = start.addingTimeInterval(Double(tick) / 10)
+            let kick = (tick < 50 && tick % 5 == 0) || tick == 70
+            engine.observe(feature(at: date, level: kick ? 0.85 : 0,
+                                   lowOnset: kick ? 1 : 0, highOnset: kick ? 0 : 1, isBeat: kick))
+            let output = engine.render(lightCount: 2, at: date)
+            precondition(output.triggeredBeat == kick)
+            let values = output.frames.map(\.brightness)
+            precondition(values.allSatisfy { (18...95).contains($0) })
+            if tick == 0 { initial = output.frames.map(\.color) }
+            if tick < 20 { precondition(output.frames.map(\.color) == initial) }
+            if tick == 5 { precondition(values[1] > values[0] + 20) }
+            if tick == 10 { precondition(values[0] > values[1] + 20) }
+            if tick == 69 { precondition(values.max()! <= 20) }
+            if tick == 70 { precondition(values.min()! > 80 && output.section == .drop) }
+        }
     }
 
     private static func checkTempoLockAndTwoLightContrast() {
@@ -236,8 +317,8 @@ struct PartyLightEngineSmokeTest {
 
     private static func checkGenrePresetDefinitions() {
         let genres = MusicSyncPreset.allCases.filter { $0 != .custom }
-        guard genres.count == 6 else {
-            fputs("Expected six genre presets, got \(genres.count)\n", stderr)
+        guard genres.count == 7 else {
+            fputs("Expected seven presets, got \(genres.count)\n", stderr)
             exit(1)
         }
 

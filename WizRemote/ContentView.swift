@@ -26,6 +26,7 @@ final class SoundPlayer: ObservableObject {
 struct ContentView: View {
     @ObservedObject var viewModel: BulbService
     @ObservedObject var musicSync: MusicSyncController
+    @ObservedObject var movieSync: MovieSyncController
     @StateObject private var soundPlayer = SoundPlayer()
     @State private var selectedTab = AppTab.lights
 
@@ -42,16 +43,30 @@ struct ContentView: View {
                     Label("Music Sync", systemImage: "waveform")
                 }
                 .tag(AppTab.musicSync)
+
+            MovieSyncView(controller: movieSync, bulbs: viewModel.bulbs)
+                .tabItem {
+                    Label("Movie Sync", systemImage: "film")
+                }
+                .tag(AppTab.movieSync)
         }
         .frame(minWidth: 1120, minHeight: 720)
         .task {
+            movieSync.onTakeLights = { [weak musicSync] in
+                if musicSync?.sendsToLights == true { musicSync?.stop() }
+            }
+            musicSync.onTakeLights = { [weak movieSync] in
+                if movieSync?.isBusy == true { movieSync?.setOutput(false) }
+            }
             if viewModel.bulbs.isEmpty {
                 viewModel.connectBulbs()
             }
             musicSync.updateAvailableBulbs(viewModel.bulbs)
+            movieSync.updateAvailableBulbs(viewModel.bulbs)
         }
         .onChange(of: viewModel.bulbs) { bulbs in
             musicSync.updateAvailableBulbs(bulbs)
+            movieSync.updateAvailableBulbs(bulbs)
         }
     }
 
@@ -361,4 +376,5 @@ struct ContentView: View {
 private enum AppTab: Hashable {
     case lights
     case musicSync
+    case movieSync
 }
